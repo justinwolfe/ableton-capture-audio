@@ -1,0 +1,63 @@
+# Setting up Capture Audio on another computer
+
+Use this for the studio computer, or any new machine. It has a different audio interface and a slightly different template, so three things are specific to each computer: **where the device is installed**, **which tracks it sits on**, and **the latency number**. Everything else travels with the repo.
+
+## What the computer needs
+- macOS with **Ableton Live 12 Suite**, or Standard plus Max for Live. Built and tested on Live 12.4.17 with its bundled Max 9.1.5. It needs Live 12 for `create_audio_clip`, and the display needs Max 9's `v8ui`.
+- `git`. Python 3 with numpy is optional, only for the latency tool: `pip3 install numpy`.
+
+## 1. Get the repo
+```
+git clone https://github.com/justinwolfe/ableton-capture-audio.git
+cd ableton-capture-audio
+./install.sh
+```
+`install.sh` copies the device to `User Library/Presets/Audio Effects/Max Audio Effect/Capture Audio.amxd` and creates `User Library/Samples/Captured Audio/`. Captures are written there, and **the folder has to exist**. The device works out where your User Library is from the place it was loaded, so any user name works.
+
+If your User Library isn't in the default place (check Live → Settings → Library), pass it: `./install.sh "/Volumes/Studio/Ableton/User Library"`.
+
+## 2. Put it on your input tracks
+For each track that records a live input (vocal mic, guitar, bass, and so on):
+1. Drag **Capture Audio** from the browser (User Library › Presets › Audio Effects › Max Audio Effect) onto the track.
+   - **Last in the chain** if you want your processed tone captured. This is the usual choice.
+   - **First in the chain** if you want the dry signal and plan to use **To: New layer + FX** to re-amp later.
+2. **Monitor via:** choose *Live* if you hear that input through Live, or *Interface* if you use the interface's direct monitoring. With Interface, the device outputs silence so you don't hear yourself twice, and it still captures.
+3. **Link:** leave it on *All* (or *Sel*) on every input you want to capture together. Set it to *Off* for any device that should only respond to its own buttons.
+4. You don't need to arm the track or set its monitor switch. The device sets its own track to monitor **In** whenever it loads or captures. It only does this on tracks that have an input.
+5. **Inputs and layers:** a track counts as an input when its input is a real source. Captured layers are tracks set to **No Input**, sitting directly to the right of their input track. Keep instruments on separate tracks with live inputs between them. That's how Guitar layers never land on the Bass track.
+
+The dev computer's template is in `templates/Capture Layers (dev computer).als`, for reference. It uses that computer's plugins (BUFFR, AmpliTube 5, Guitar Rig 6, LittleAlterBoy, GS-5) and interface channels (MV7, Scarlett 1/2), so on the studio computer it's usually better to **add the device to your existing studio template** than to use this file. `./install.sh --template` copies it over if you want to look at it.
+
+## 3. Map your buttons
+- In Live, open MIDI Map (Cmd-M) or Key Map (Cmd-K) and click a button on **one** device: **CAPTURE**, or any of **1 bar / 2 bars / 4 bars / 8 bars / 16 bars**. Assign a pad, footswitch or key. With Link set to All or Sel, that one mapping drives every linked device.
+- With **Link: Sel**, the selected track decides who captures, so one set of mappings covers every instrument.
+
+## 4. Measure this computer's latency (do this once per interface or buffer size)
+The **Latency** box makes up for the delay of the round trip through your audio interface. It defaults to **56.75 ms**, which was measured on the dev computer. **Don't use the "Overall Latency" Live shows in Settings → Audio.** On the dev computer Live showed 7.42 ms, but the real offset was 56.75 ms, because input and output go through different devices there (Ableton In plus an aggregate device). Measure it:
+
+1. Make a test audio track with the input you play through. Add Capture Audio and set **Latency 0**, **Link Off**, **To: This track**, **Launch off**. Arm the track.
+2. Start the transport. Click a clip slot on that track to session-record **at least 4 bars** of anything with clear hits: muted strums, finger taps on the mic, sticks. The interface's noise floor also works, as long as it isn't pure silence. Click again to stop recording.
+3. Right after recording stops, press **2 bars** on the device, with End set to **Last bar**. A second clip appears below the first.
+4. Find both files. Live's recording is in the set's (or Temp Project's) `Samples/Recorded` folder; the capture is in `User Library/Samples/Captured Audio`. In Clip View, right-click the sample and choose Show in Finder.
+5. Run:
+   ```
+   python3 tools/measure_latency.py "<Live's recording.wav>" "<the capture.wav>" <tempo>
+   ```
+   It prints, for example, "set Latency to 56.75 ms".
+6. Enter that number in **Latency** on every Capture Audio device that uses this interface, then save your template (File → Save Live Set As Default Set… or Save Live Set As Template…).
+
+All three inputs on the dev computer (MV7, Scarlett 1, Scarlett 2) measured the same, so one number per interface is normally enough. Measure again if you change the buffer size or the interface.
+
+*If ableton-js is set up on that computer:* `./install.sh --scripts <your ableton-js scripts folder>`, name a track `CA Test`, then run `ca-latency-probe {"channel": "<input channel name>", "latency": 0}`. It does steps 2–3 for you and prints the file paths.
+
+## 5. Check it
+With the transport running, play a couple of bars and tap **2 bars**:
+- The timeline should flash cyan, a new layer track should appear (`<track> L1`), and the loop should start in time.
+- Turn the new clip's warp markers on: there should be one on every bar line.
+- If the loop sounds early or late against the click, recheck step 4.
+- If the status line says it couldn't write the file, run `./install.sh` again (the capture folder is missing).
+
+## Keeping computers in sync
+- **Get updates:** `git pull && ./install.sh`, then reload the device. Open a new set, or delete the device and add it again. Sets keep their device settings by parameter name.
+- **Change the device:** edit `src/capture_audio.js` (the logic and display) or `src/build.py` (the patch and layout). Then run `python3 src/build.py "device/Capture Audio.amxd"`, then `./install.sh`, test, and commit. See `docs/DEVELOPER.md`.
+- **What stays per computer:** the Latency value and Monitor via choices, saved inside each computer's template, and that computer's own captures folder. Captures aren't in git; use File → Collect All and Save to put them into a project.
