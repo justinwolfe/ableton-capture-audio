@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-19 (later)
+- Snap: No snap / nearest / up / down. Clicking a bar in the timeline rounds the capture to 1, 2, 4, 8 or 16 bars. Device widened to 500 px.
+
 ## 2026-12-19
 - First version: rolling capture with a beat-position channel, captures cut on the bar lines, a WAV with a warp marker on every bar, a clip in the next free slot.
 - Interface latency compensation (56.75 ms measured on the dev computer), plus automatic compensation for plugins placed before the device.

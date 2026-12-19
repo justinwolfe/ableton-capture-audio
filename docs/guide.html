@@ -129,16 +129,17 @@ b.r{color:var(--rec)}
     <div style="display:grid;gap:5px">
      <div class="scr"><span class="pin">2</span><svg viewBox="0 0 340 104" preserveAspectRatio="none" aria-hidden="true" id="scrsvg"></svg></div>
      <div class="row"><span class="k q">1 bar</span><span class="k q">2 bars</span><span class="k q">4 bars</span><span class="k q">8 bars</span><span class="k q">16 bars</span><span class="pin">3</span></div>
-     <div class="row cap">End <span class="k on">Auto</span><span class="k">Last bar</span><span class="k">Next bar</span><span class="pin">4</span> To <span class="k">New layer ▾</span><span class="pin">5</span></div>
+     <div class="row cap">End <span class="k on">Auto</span><span class="k">Last bar</span><span class="k">Next bar</span><span class="pin">4</span><span class="k">Snap: nearest ▾</span><span class="pin">8</span> To <span class="k">New layer ▾</span><span class="pin">5</span></div>
     </div>
    </div>
    <ol class="legend">
     <li><span class="pin">1</span><div><b>CAPTURE</b><span>Captures with the length you used last, which is the red marker in the display. Map it to a footswitch or key (Cmd-M / Cmd-K, then click it).</span></div></li>
-    <li><span class="pin">2</span><div><b>Timeline</b><span>Your last 16 bars on the song's grid, showing exactly what a press would take. Hover over an earlier bar and click to capture from there: any length, even 3 or 6 bars.</span></div></li>
+    <li><span class="pin">2</span><div><b>Timeline</b><span>Your last 16 bars on the song's grid, showing exactly what a press would take. Hover over an earlier bar and click to capture from there. Snap rounds it to a musical length; turn Snap off for exactly 3 or 6 bars.</span></div></li>
     <li><span class="pin">3</span><div><b>One-tap lengths</b><span>Each button captures that many bars immediately and becomes the CAPTURE length. Each one can be mapped to a pad or footswitch of its own.</span></div></li>
     <li><span class="pin">4</span><div><b>End</b><span>Which bar line the capture ends on: the orange line in the timeline. Auto suits almost everything; see below.</span></div></li>
     <li><span class="pin">5</span><div><b>To</b><span>Where the clip goes. New layer by default: a fresh playback track every time.</span></div></li>
     <li><span class="pin">6</span><div><b>Monitor via</b><span>Live if you hear the track through Live, Interface if you use your interface's direct monitoring. Latency (56.75 ms, measured on your inputs) and Launch sit above it.</span></div></li>
+    <li><span class="pin">8</span><div><b>Snap</b><span>When you click a bar in the timeline, the length is rounded to 1, 2, 4, 8 or 16 bars. Nearest (3→4, 5→4, 6→8), Up (never leaves out what you clicked), Down (never reaches further back), or No snap.</span></div></li>
     <li><span class="pin">7</span><div><b>Link</b><span>Which tracks a press captures: Off (just this one), All (every linked track you played on), or Sel (only the selected track). See below.</span></div></li>
    </ol>
   </div>

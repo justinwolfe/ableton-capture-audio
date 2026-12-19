@@ -44,6 +44,7 @@ You never need to arm a track or change a monitor setting.
 | **CAPTURE** (big button) | button | Captures with the **last length you used**, shown as the highlighted bracket in the display. Mappable. |
 | **1 bar / 2 bars / 4 bars / 8 bars / 16 bars** | buttons | One tap captures that many bars right away and makes it the CAPTURE length. Each one is its own mappable parameter ("Capture 1" … "Capture 16"), so a footswitch or pad can be set up per length. |
 | **Timeline display** | hover / click | See *The display* below. Click a bar to capture from that bar's start to the end line, any number of bars (for example 3 or 6). |
+| **Snap** | No snap / **Snap: nearest** / Snap: up / Snap: down | When you click a bar in the timeline, the length is rounded to 1, 2, 4, 8 or 16 bars. **Nearest** (ties round up: 3→4, 5→4, 6→8, 12→16), **up** (never leaves out the bar you clicked: 5→8, 9→16), **down** (never reaches further back than you clicked: 3→2, 7→4). With No snap you get exactly the bars you clicked. The hover caption shows "snapped from N". |
 | **End** | **Auto** / Last bar / Next bar | **Auto**: if you press in the first beat of a bar (or the first half of a short bar), the capture ends at the bar line you just passed. Otherwise it waits for the next bar line, so you can press during your last bar. **Last bar** and **Next bar** always use that bar line. |
 | **To** (clip goes to) | This track / Free layer / **New layer** / New layer + FX | See *Destinations* below. |
 | **Monitor via** | **Live** / Interface | **Live**: you hear the track through Live as usual. **Interface**: you monitor on your audio interface (direct monitoring), so the device outputs silence and you don't hear yourself twice. It still captures everything either way. The default set has Vocal on Interface and Guitar and Bass on Live. |
@@ -61,7 +62,7 @@ The dark strip shows the last 16 bars and the bar in progress, scrolling with th
 - **The orange line** is where a capture pressed now would end. It's **solid** if that bar line has already passed (an instant capture) and **dashed** if the capture would wait for it (Auto later in a bar, or Next bar).
 - **The shaded region** is what CAPTURE would take. The caption at the top right says the same in words, for example "4 bars -> bars 21-24 (waits for bar line)".
 - **The small markers along the bottom**, labelled 1, 2, 4, 8 and 16, show where each length would start. The current CAPTURE length is drawn in red.
-- **Hovering** over an earlier bar previews "Click: capture N bars (bars a-b)". **Clicking** takes it.
+- **Hovering** over an earlier bar (rounded by **Snap**) previews "Click: capture N bars (bars a-b)". **Clicking** takes it.
 - **A waiting capture** pulses. **A finished capture** flashes cyan, and the result message shows at the bottom left for a few seconds.
 - The display only has history from the moment the device loaded, at most 150 s.
 
@@ -147,9 +148,9 @@ r capaudio_bus → v8 (linked captures from other devices)
 ```
 python3 build.py "/path/to/Capture Audio.amxd"
 ```
-Then reload the device in Live. Devices already in a set keep their embedded copy until you replace them. Each control in the patch is a `live.*` parameter, and the value goes to the JS through `prepend <function>` (`pressed`, `quick <n>`, `link`, `bars`, `endmode`, `dest`, `hear`, `launch`, `link`, `latency`).
+Then reload the device in Live. Devices already in a set keep their embedded copy until you replace them. Each control in the patch is a `live.*` parameter, and the value goes to the JS through `prepend <function>` (`pressed`, `quick <n>`, `link`, `snap`, `bars`, `endmode`, `dest`, `hear`, `launch`, `link`, `latency`).
 
-**The display** is the same script: it runs in a `v8ui` (452 × 169 device, display at 104,6 sized 342 × 98). Every 40 ms a `Task` calls `updatePeaks()`, which reads only the samples written since the last frame (channels 1–3 of the ring). It shifts each sample to its latency-corrected beat position and keeps a peak per 1/16 beat in an 8192-slot ring. It also reads tempo, time signature and position through one cached `LiveAPI`, and caches the chain latency for 2 s. `paint()` draws with `mgraphics`; mouse handling is in `onidle`, `onidleout` and `onclick`. Colors are in the `C` table near the end of the JS. `WINDOW_BARS` sets how many bars are visible.
+**The display** is the same script: it runs in a `v8ui` (500 × 169 device, display at 104,6 sized 390 × 98). Every 40 ms a `Task` calls `updatePeaks()`, which reads only the samples written since the last frame (channels 1–3 of the ring). It shifts each sample to its latency-corrected beat position and keeps a peak per 1/16 beat in an 8192-slot ring. It also reads tempo, time signature and position through one cached `LiveAPI`, and caches the chain latency for 2 s. `paint()` draws with `mgraphics`; mouse handling is in `onidle`, `onidleout` and `onclick`. Colors are in the `C` table near the end of the JS. `WINDOW_BARS` sets how many bars are visible.
 For debugging, set `DEBUGLOG = true` in the JS. Every log line is then appended to `Samples/Captured Audio/.capture_audio_log.txt`. This was used during development because the Max console wasn't reachable.
 
 ### ableton-js test helpers (`~/Projects/ableton-harness/scripts`)

@@ -38,7 +38,7 @@ var lastPress = 0;
 var handledJobs = {};
 var wmStyle = null; // which add_warp_marker calling style works (learned at runtime)
 
-var P = { bars: 4, endMode: 0, dest: 2, link: 1, launch: 1, latencyMs: 0, hear: 0, group: 1 };
+var P = { bars: 4, endMode: 0, dest: 2, link: 1, launch: 1, latencyMs: 0, hear: 0, group: 1, snap: 1 };
 
 var LOGFILE = DEFAULT_HOME + SUBFOLDER + "/.capture_audio_log.txt";
 var DEBUGLOG = false; // set true to append log lines to .capture_audio_log.txt in the capture folder
@@ -138,6 +138,22 @@ function hear(i) {
     outlet(0, "gain", P.hear === 0 ? 1 : 0);
 }
 function launch(v) { P.launch = v ? 1 : 0; }
+// Snap: 0 off, 1 nearest (ties round up), 2 always up, 3 always down
+function snap(v) { P.snap = clampInt(v, 0, 3); }
+
+// Snap a bar count to a musical length (1, 2, 4, 8, 16) using the Snap mode.
+var SNAP_LENGTHS = [1, 2, 4, 8, 16];
+function snapBars(n, mode) {
+    var L = SNAP_LENGTHS, i;
+    if (mode === 2) { for (i = 0; i < L.length; i++) if (L[i] >= n) return L[i]; return L[L.length - 1]; }
+    if (mode === 3) { for (i = L.length - 1; i >= 0; i--) if (L[i] <= n) return L[i]; return L[0]; }
+    var best = L[0];
+    for (i = 0; i < L.length; i++) {
+        var c = L[i];
+        if (Math.abs(c - n) < Math.abs(best - n) || (Math.abs(c - n) === Math.abs(best - n) && c > best)) best = c;
+    }
+    return best;
+}
 // Link: 0 Off (only this device, only its own buttons), 1 All (every linked device captures),
 // 2 Sel (only the device on the selected track captures, whichever button was pressed).
 // All/Sel is one setting shared by every linked device: changing it on one changes it on the others.
@@ -972,7 +988,7 @@ function paint() {
     if (P.group === 2 && VIEW.selMine === false && !VIEW.pending && !hov) cap = "Not selected: presses capture the selected track";
     else if (VIEW.pending) cap = "Waiting for bar " + (Math.round(VIEW.pending.E / bl) + 1) + "...";
     else if (!VIEW.playing) cap = "Transport stopped";
-    else if (hov) cap = "Click: capture " + hov.n + " bar" + (hov.n > 1 ? "s" : "") + " (bars " + (Math.round(hov.S / bl) + 1) + "-" + Math.round(E / bl) + ")";
+    else if (hov) cap = "Click: capture " + hov.n + " bar" + (hov.n > 1 ? "s" : "") + " (bars " + (Math.round(hov.S / bl) + 1) + "-" + Math.round(E / bl) + ")" + (hov.raw !== hov.n ? "  snapped from " + hov.raw : "");
     else cap = (P.group === 2 ? "Selected: " : "") + P.bars + " bar" + (P.bars > 1 ? "s" : "") + " -> bars " + (Math.round(S / bl) + 1) + "-" + Math.round(E / bl) + (E > VIEW.now ? "  (waits for bar line)" : "");
     g.set_font_size(9.5);
     var tw = g.text_measure(cap)[0];
@@ -1000,7 +1016,9 @@ function hoverTarget(left, ppb) {
     var S = Math.floor(beat / bl + 1e-6) * bl;
     var n = Math.round((VIEW.E - S) / bl);
     if (n < 1 || n > 64) return null;
-    return { S: S, n: n };
+    var raw = n;
+    if (P.snap) { n = snapBars(n, P.snap); S = VIEW.E - n * bl; }
+    return { S: S, n: n, raw: raw };
 }
 
 function viewGeom() {

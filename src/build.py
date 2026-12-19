@@ -100,7 +100,7 @@ ACC = [1.0, 0.33, 0.2, 1.0]
 v8 = box(None, maxclass="v8ui", rect=(120, 420, 340, 98), inl=1, outl=2,
          filename="none", parameter_enable=0, border=0,
          textfile={"text": code, "filename": "none", "flags": 0, "embed": 1, "autowatch": 0},
-         **pres((104, 6, 342, 98)))
+         **pres((104, 6, 390, 98)))
 phead = box("prepend head", rect=(120, 350, 90, 22), inl=1, outl=1)
 wire(snap, 0, phead, 0)
 wire(phead, 0, v8, 0)
@@ -159,7 +159,7 @@ for k, nb in enumerate([1, 2, 4, 8, 16]):
             mode=0, text="%d bar%s" % (nb, "" if nb == 1 else "s"), texton="%d bar%s" % (nb, "" if nb == 1 else "s"),
             fontsize=10.0, fontface=1,
             annotation="Capture the last %d bar%s right now (and make it the CAPTURE length)." % (nb, "" if nb == 1 else "s"),
-            **pres((104 + 69 * k, 108, 65, 20)),
+            **pres((104 + 79 * k, 108, 74, 20)),
             **param("Capture %d" % nb, "Cap %d" % nb, 2, enum=["off", "on"],
                     info="Capture the last %d bar%s" % (nb, "" if nb == 1 else "s")))
     pr = box("prepend quick %d" % nb, rect=(140 + 70 * k, 660, 64, 22), inl=1, outl=1)
@@ -183,9 +183,16 @@ te = box(None, maxclass="live.tab", rect=(700, 620, 120, 20), inl=1, outl=3, out
                       "first beat of a bar -> the line you just passed, otherwise it waits for the next one."))
 toprepend(te, "endmode", 700)
 
-label("To", (284, 133, 18, 14))
+ts = box(None, maxclass="live.menu", rect=(1300, 620, 90, 20), inl=1, outl=3, outtypes=["", "", "float"],
+         fontsize=10.0, **pres((282, 132, 84, 16)),
+         **param("Snap", "Snap", 2, enum=["No snap", "Snap: nearest", "Snap: up", "Snap: down"], initial=1,
+                 info="When you click a bar in the timeline, round the capture to a musical length (1, 2, 4, 8 or 16 bars). "
+                      "Nearest (ties round up), always up (include everything you clicked), always down, or no snap."))
+toprepend(ts, "snap", 1300)
+
+label("To", (372, 133, 16, 14))
 dm = box(None, maxclass="live.menu", rect=(840, 620, 100, 20), inl=1, outl=3, outtypes=["", "", "float"],
-         fontsize=10.0, **pres((302, 132, 144, 16)),
+         fontsize=10.0, **pres((390, 132, 104, 16)),
          **param("Destination", "Dest", 2, enum=["This track", "Free layer", "New layer", "New layer + FX"], initial=2,
                  info="This track; Free layer: reuse an idle loop track right of this one (else make one); "
                       "New layer: a new playback track every time, routed like this one; New layer + FX: a copy "
@@ -244,7 +251,7 @@ patcher = {
         "objectsnaponopen": 1,
         "statusbarvisible": 2,
         "toolbarvisible": 1,
-        "devicewidth": 452.0,
+        "devicewidth": 500.0,
         "description": "Retroactively capture the last N bars of audio, grid-aligned, into a clip",
         "digest": "",
         "tags": "",
