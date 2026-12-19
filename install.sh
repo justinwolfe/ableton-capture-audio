@@ -51,4 +51,4 @@ fi
 
 echo
 echo "Next: in Live, open the browser at User Library > Presets > Audio Effects > Max Audio Effect"
-echo "and drop Capture Audio on each input track. Then measure this computer's latency (docs/SETUP.md, step 4)."
+echo "and drop Capture Audio on each input track. Then press Calibrate on one of them (docs/SETUP.md, step 4)."

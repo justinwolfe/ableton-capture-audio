@@ -90,6 +90,7 @@ wire(pin, 0, rec, 0)
 wire(pin, 1, rec, 1)
 wire(addp, 0, rec, 2)
 ring = box("buffer~ ---capring 2000 3", rect=(460, 300, 160, 22), inl=1, outl=2, outtypes=["float", "bang"])
+calb = box("buffer~ ---capcal 100 2", rect=(460, 360, 160, 22), inl=1, outl=2, outtypes=["float", "bang"])
 outb = box("buffer~ ---capout 100 2", rect=(460, 330, 160, 22), inl=1, outl=2, outtypes=["float", "bang"])
 snap = box("snapshot~", rect=(120, 320, 70, 22), inl=2, outl=1, outtypes=["float"])
 wire(rec, 0, snap, 0)
@@ -106,7 +107,7 @@ wire(snap, 0, phead, 0)
 wire(phead, 0, v8, 0)
 wire(v8, 1, snap, 0)
 
-rt = box("route status ring out rec gain barsparam linkparam", rect=(120, 540, 300, 22), inl=1, outl=8)
+rt = box("route status ring out rec gain barsparam linkparam cal latparam", rect=(120, 540, 360, 22), inl=1, outl=10)
 wire(v8, 0, rt, 0)
 wire(rt, 1, ring, 0)
 wire(rt, 2, outb, 0)
@@ -205,12 +206,22 @@ nl = box(None, maxclass="live.numbox", rect=(960, 620, 60, 16), inl=1, outl=2, o
          **param("Latency", "Latency", 0, mmin=-200.0, mmax=500.0, initial=56.75, unitstyle=2,
                  info="Audio interface round-trip latency in ms (56.75 measured on this Mac, same for the MV7 and both Scarlett inputs). Plugins placed before this device are compensated automatically."))
 toprepend(nl, "latency", 960)
+wire(rt, 7, calb, 0)
+wire(rt, 8, nl, 0)
 
 tl = box(None, maxclass="live.text", rect=(1040, 620, 60, 20), inl=1, outl=2, outtypes=["", ""],
-         mode=1, text="Launch", texton="Launch", fontsize=10.0, **pres((6, 80, 92, 15)),
+         mode=1, text="Launch", texton="Launch", fontsize=10.0, **pres((6, 80, 45, 15)),
          **param("Launch", "Launch", 2, enum=["off", "on"], initial=1,
                  info="Launch the new clip right away, in phase with the song"))
 toprepend(tl, "launch", 1040)
+
+tc = box(None, maxclass="live.text", rect=(1380, 620, 60, 20), inl=1, outl=2, outtypes=["", ""],
+         mode=0, text="Calibrate", texton="Calibrate", fontsize=9.0,
+         annotation="Measure this input's latency: Live records 2 bars natively and the device lines them up with what it heard. Make some sound while it runs (tap the mic, mute-strum). Sets Latency here and on linked devices.",
+         **pres((53, 80, 45, 15)),
+         **param("Calibrate", "Calib", 2, enum=["off", "on"],
+                 info="Measure and set Latency automatically (make some sound for a few seconds while it runs)"))
+toprepend(tc, "calibrate", 1380)
 
 label("Link", (6, 98, 92, 12))
 tk = box(None, maxclass="live.tab", rect=(1120, 620, 120, 20), inl=1, outl=3, outtypes=["", "", "float"],

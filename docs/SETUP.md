@@ -32,29 +32,24 @@ The dev computer's template is in `templates/Capture Layers (dev computer).als`,
 - In Live, open MIDI Map (Cmd-M) or Key Map (Cmd-K) and click a button on **one** device: **CAPTURE**, or any of **1 bar / 2 bars / 4 bars / 8 bars / 16 bars**. Assign a pad, footswitch or key. With Link set to All or Sel, that one mapping drives every linked device.
 - With **Link: Sel**, the selected track decides who captures, so one set of mappings covers every instrument.
 
-## 4. Measure this computer's latency (do this once per interface or buffer size)
-The **Latency** box makes up for the delay of the round trip through your audio interface. It defaults to **56.75 ms**, which was measured on the dev computer. **Don't use the "Overall Latency" Live shows in Settings → Audio.** On the dev computer Live showed 7.42 ms, but the real offset was 56.75 ms, because input and output go through different devices there (Ableton In plus an aggregate device). Measure it:
+## 4. Calibrate the latency (one click, once per interface or buffer size)
+The **Latency** box makes up for the delay of the round trip through your audio interface. **Don't use the "Overall Latency" Live shows in Settings → Audio.** On the dev computer Live showed 7.42 ms, but the real offset was 56.75 ms, because input and output go through different devices there.
 
-1. Make a test audio track with the input you play through. Add Capture Audio and set **Latency 0**, **Link Off**, **To: This track**, **Launch off**. Arm the track.
-2. Start the transport. Click a clip slot on that track to session-record **at least 4 bars** of anything with clear hits: muted strums, finger taps on the mic, sticks. The interface's noise floor also works, as long as it isn't pure silence. Click again to stop recording.
-3. Right after recording stops, press **2 bars** on the device, with End set to **Last bar**. A second clip appears below the first.
-4. Find both files. Live's recording is in the set's (or Temp Project's) `Samples/Recorded` folder; the capture is in `User Library/Samples/Captured Audio`. In Clip View, right-click the sample and choose Show in Finder.
-5. Run:
-   ```
-   python3 tools/measure_latency.py "<Live's recording.wav>" "<the capture.wav>" <tempo>
-   ```
-   It prints, for example, "set Latency to 56.75 ms".
-6. Enter that number in **Latency** on every Capture Audio device that uses this interface, then save your template (File → Save Live Set As Default Set… or Save Live Set As Template…).
+1. On any input track with Capture Audio, press **Calibrate** (under the Latency box).
+2. **Make some sound for about 10 seconds** while it runs: tap the mic, mute-strum, play anything with clear hits. A noisy input is usually enough on its own, but silence isn't.
+3. The device starts the transport if needed and arms the track. It switches off any plugins before it, so it hears the raw input. Then it has Live record 2 bars natively, lines that recording up against what it heard, and sets **Latency**. Afterwards it puts everything back: it deletes the test clip, disarms the track, switches the plugins back on, restores the launch quantization and stops the transport if it was stopped.
+4. With **Link** set to All or Sel, the value is copied to every linked device, which is what you want when they share an interface. Set Link to Off on a device if it uses a different interface, and calibrate that one separately.
+5. Save your template: File → Save Live Set As Default Set…, or Save Live Set As Template….
 
-All three inputs on the dev computer (MV7, Scarlett 1, Scarlett 2) measured the same, so one number per interface is normally enough. Measure again if you change the buffer size or the interface.
+The status line shows the result, for example "Calibrated: Latency 56.76 ms (match 1.00)". If there wasn't enough sound, or the result doesn't make sense, it says so and leaves Latency unchanged. Just try again while making more noise. Calibrate again whenever you change the buffer size or the interface.
 
-*If ableton-js is set up on that computer:* `./install.sh --scripts <your ableton-js scripts folder>`, name a track `CA Test`, then run `ca-latency-probe {"channel": "<input channel name>", "latency": 0}`. It does steps 2–3 for you and prints the file paths.
+**Doing it by hand (fallback):** set Latency to 0, session-record 4+ bars on the track, then press "2 bars" (End: Last bar) right after the recording stops. Run `python3 tools/measure_latency.py "<Live's recording.wav>" "<the capture.wav>" <tempo>`. Live's recording is in the set's (or Temp Project's) `Samples/Recorded` folder, and the capture is in `User Library/Samples/Captured Audio`.
 
 ## 5. Check it
 With the transport running, play a couple of bars and tap **2 bars**:
 - The timeline should flash cyan, a new layer track should appear (`<track> L1`), and the loop should start in time.
 - Turn the new clip's warp markers on: there should be one on every bar line.
-- If the loop sounds early or late against the click, recheck step 4.
+- If the loop sounds early or late against the click, press Calibrate again (step 4).
 - If the status line says it couldn't write the file, run `./install.sh` again (the capture folder is missing).
 
 ## Keeping computers in sync

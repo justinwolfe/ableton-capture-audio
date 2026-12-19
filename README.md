@@ -8,14 +8,14 @@ Capture Audio is a Max for Live audio effect for Ableton Live 12 that does for a
 - **Link: All / Sel / Off:** capture every linked input at once, only the selected track, or just this device.
 - **New layer** tracks are created next to the input automatically: playback-only, routed and coloured like their input.
 - **Monitor via Live or Interface:** it captures whether or not the track is armed, and can stay silent when you use direct monitoring.
-- **Latency compensation:** your interface's round trip (measured per computer), plus any plugins before the device, which it reads from Live automatically.
+- **Latency compensation:** your interface's round trip, measured with **one-click Calibrate** on each computer, plus any plugins before the device, which it reads from Live automatically.
 
 ## Setting it up
 New computer: **[docs/SETUP.md](docs/SETUP.md)**. In short:
 ```
 git clone https://github.com/justinwolfe/ableton-capture-audio.git && cd ableton-capture-audio && ./install.sh
 ```
-Then add the device to your input tracks and measure that computer's latency (step 4).
+Then add the device to your input tracks and press **Calibrate** once (step 4).
 
 ## Repo layout
 | Path | What |
@@ -25,7 +25,7 @@ Then add the device to your input tracks and measure that computer's latency (st
 | `src/build.py` | Builds the `.amxd` from scratch: the patch layout, controls and parameters, with the JS embedded |
 | `install.sh` | Installs the device and creates the captures folder. Optional: `--template`, `--scripts` |
 | `templates/Capture Layers (dev computer).als` | The dev computer's default set with the device set up (for reference) |
-| `tools/measure_latency.py` | Works out the Latency value from a native recording and a capture |
+| `tools/measure_latency.py` | Manual fallback for Calibrate: works out the Latency value from a native recording and a capture |
 | `tools/ableton-js/*.mjs` | Test helpers for the ableton-js harness: reload the device, trigger captures, check phase, probe latency |
 | `docs/SETUP.md` | Setting up a new computer |
 | `docs/DEVELOPER.md` | How it works inside, the problems hit while building it, validation log, ideas |

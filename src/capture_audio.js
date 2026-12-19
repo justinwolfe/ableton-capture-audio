@@ -368,18 +368,10 @@ function doCapture(j) {
     }
 }
 
-function doCaptureInner(j) {
-    var info = timing();
-    var n = newest(info);
-    if (!n) { status("No audio yet"); return; }
+
+// Walk back from the newest sample and find the ring index of each target beat (targets descending).
+function walkTargets(info, n, targets) {
     var F = frames();
-    var latB = latencyBeats(info);
-
-    // bar lines from E back to S (descending), shifted by input latency
-    var targets = [];
-    for (var k = 0; k <= j.bars; k++) targets.push(j.E - k * j.barLen + latB);
-    if (n.pos < targets[0] - 1e-6) { status("That bar line hasn't been reached yet"); return; }
-
     var found = new Array(targets.length);
     var ti = 0;
     var pos = n.pos, prevV = n.v, idx = n.idx; // idx: unnormalized index of sample at `pos`
@@ -414,6 +406,23 @@ function doCaptureInner(j) {
         }
         idx -= cnt; steps += cnt;
     }
+    return { found: found, done: done, pos: pos };
+}
+
+function doCaptureInner(j) {
+    var info = timing();
+    var n = newest(info);
+    if (!n) { status("No audio yet"); return; }
+    var F = frames();
+    var latB = latencyBeats(info);
+
+    // bar lines from E back to S (descending), shifted by input latency
+    var targets = [];
+    for (var k = 0; k <= j.bars; k++) targets.push(j.E - k * j.barLen + latB);
+    if (n.pos < targets[0] - 1e-6) { status("That bar line hasn't been reached yet"); return; }
+
+    var w = walkTargets(info, n, targets);
+    var found = w.found, done = w.done, pos = w.pos;
     if (!done) {
         var have = Math.floor((n.pos - pos) / j.barLen);
         status("Only ~" + Math.max(0, have) + " bars of history at this tempo. Try fewer bars.");
@@ -1100,4 +1109,191 @@ function commitSelection() {
     if (!sel) return;
     VIEW.sel = null;
     trigger(sel.n, sel.E);
+}
+
+// ================================================================ one-click latency calibration
+// Calibrate: Live records 2 bars of this track's input natively (Live compensates its own recordings
+// for interface latency). We line that recording up against what this device heard over the same bars;
+// the offset is the Latency value. Plugins before the device are switched off during the measurement so
+// both sides hear the same raw input, then everything is put back the way it was.
+
+var CAL = null, calName = uid + "_cal", calBusy = false;
+var CAL_BARS = 2;
+
+function calibrate(v) {
+    if (v === 0 || v === "0") return;
+    if (calBusy) { status("Calibration already running"); return; }
+    if (!deviceReady || !sr || !RING) { status("Not ready (is Live's audio engine on?)"); return; }
+    var src = sourceTrack();
+    if (!src.api || src.index < 0 || !isAudioTrack(src.api) || hasNoInput(src.api)) { status("Calibrate needs an audio track with a live input"); return; }
+    var m = /devices (\d+)$/.exec(new LiveAPI("this_device").unquotedpath || "");
+    var myIdx = m ? +m[1] : 0;
+    var song = new LiveAPI("live_set");
+    var st = {
+        src: src, song: song, myIdx: myIdx,
+        wasPlaying: getNum(song, "is_playing") === 1,
+        wasArmed: getNum(src.api, "arm") === 1,
+        quant: getNum(song, "clip_trigger_quantization"),
+        devs: [], slot: null, R0: null, t0: Date.now()
+    };
+    calBusy = true;
+    status("Calibrating: make some sound for a few seconds (tap the mic, mute-strum)...");
+    try {
+        // plugins before this device off, so the device hears the same raw input Live records
+        for (var i = 0; i < myIdx; i++) {
+            var pp = new LiveAPI(src.path + " devices " + i + " parameters 0");
+            var on = getNum(pp, "value");
+            st.devs.push({ p: pp, on: on });
+            if (on) pp.set("value", 0);
+        }
+        if (st.quant === 0) song.set("clip_trigger_quantization", 4);   // recordings must start on a bar line
+        if (!st.wasArmed) src.api.set("arm", 1);
+        if (!st.wasPlaying) song.call("start_playing");
+        var slot = pickSlot(src);
+        st.slot = new LiveAPI(slot.path);
+        st.slotPath = slot.path;
+        later(400, function () { st.slot.call("fire"); calWaitStart(st); });
+    } catch (e) { calFinish(st, "Calibration failed: " + e); }
+}
+
+function calWaitStart(st) {
+    if (Date.now() - st.t0 > 20000) { calFinish(st, "Calibration timed out waiting for Live to record"); return; }
+    if (getNum(st.slot, "is_recording") === 1) {
+        var info = timing();
+        st.bl = info.barLen;
+        st.R0 = Math.floor(info.cst / st.bl + 1e-6) * st.bl;   // recording began on this bar line
+        log("cal recording detected at cst", info.cst, "R0", st.R0);
+        later(100, function () { calWaitEnd(st); });
+        return;
+    }
+    later(80, function () { calWaitStart(st); });
+}
+
+function calWaitEnd(st) {
+    var info = timing();
+    if (info.cst >= st.R0 + CAL_BARS * st.bl + 0.1 && !st.stopSent) {
+        st.stopSent = true;
+        st.slot.call("fire");            // ends the recording at the next launch point
+    }
+    if (st.stopSent && getNum(st.slot, "is_recording") === 0 && getNum(st.slot, "has_clip") === 1) {
+        var clip = new LiveAPI(st.slotPath + " clip");
+        try { clip.call("stop"); } catch (e) { }
+        st.recBeats = getNum(clip, "length");
+        st.path = getStr(clip, "file_path").replace(/^file_path\s*/, "");
+        later(400, function () { calLoad(st, 0); });
+        return;
+    }
+    if (Date.now() - st.t0 > 60000) { calFinish(st, "Calibration timed out"); return; }
+    later(100, function () { calWaitEnd(st); });
+}
+
+function calLoad(st, tries) {
+    if (tries === 0) {
+        if (!CAL) { outlet(0, "cal", "name", calName); CAL = new Buffer(calName); }
+        outlet(0, "cal", "replace", st.path);
+    }
+    var fc = CAL.framecount();
+    if (fc > sr * 0.5 && fc === st.lastFc) { calMeasure(st); return; }
+    st.lastFc = fc;
+    if (tries > 50) { calFinish(st, "Couldn't read Live's recording"); return; }
+    later(150, function () { calLoad(st, tries + 1); });
+}
+
+function calMeasure(st) {
+    try {
+        var info = timing();
+        var n = newest(info);
+        var bl = st.bl;
+        // one full bar inside the recording (its 2nd bar), as this device heard it, with no latency applied
+        var B0 = st.R0 + bl;
+        var w = walkTargets(info, n, [B0 + bl, B0]);
+        if (!w.done) { calFinish(st, "Calibration: not enough history in the buffer"); return; }
+        var i0 = w.found[1], len = w.found[0] - w.found[1];
+        var seg = hpf(readBack(1, i0 + len, len));
+        var rec = hpf(arr(CAL.peek(1, 0, CAL.framecount())));
+        var r = xcorrBest(rec, seg);
+        var barS = sr * 60 / info.tempo * bl;
+        var dev = r.pos - Math.round(r.pos / barS) * barS;            // distance from the nearest bar line
+        log("cal R0", st.R0, "B0", B0, "bl", bl, "recBeats", st.recBeats, "recFrames", CAL.framecount(), "segLen", len, "i0", i0, "newestPos", n.pos, "pos", r.pos, "barS", barS, "dev", dev, "q", r.quality, "path", st.path);
+        var ms = Math.round(-dev / sr * 1000 * 100) / 100;
+        if (!(r.quality > 0.5)) { calFinish(st, "Calibration: not enough sound to measure (match " + r.quality.toFixed(2) + "). Make some noise and try again. Latency unchanged."); return; }
+        // sanity: the match must sit on the bar we took it from, and the result must be plausible
+        if (Math.round(r.pos / barS) !== Math.round((B0 - st.R0) / bl) || ms < -50 || ms > 500) {
+            calFinish(st, "Calibration couldn't line the recording up (" + ms.toFixed(1) + " ms). Try again. Latency unchanged.");
+            return;
+        }
+        P.latencyMs = ms;
+        outlet(0, "latparam", ms);
+        if (P.group > 0) messnamed(BUS, "setlatency", uid, ms);
+        calFinish(st, "Calibrated: Latency " + ms.toFixed(2) + " ms (match " + r.quality.toFixed(2) + ")" + (P.group > 0 ? ", applied to linked devices" : ""));
+    } catch (e) { calFinish(st, "Calibration failed: " + e); }
+}
+
+// put everything back: delete the test recording, arm, plugins, quantization, transport
+function calFinish(st, msg) {
+    try { if (st.slot && getNum(st.slot, "is_recording") === 1) { st.slot.call("stop"); } } catch (e) { }
+    try { if (st.slot && getNum(st.slot, "has_clip") === 1) st.slot.call("delete_clip"); } catch (e) { }   // the slot was empty before we recorded into it
+    for (var i = 0; i < (st.devs || []).length; i++) { try { if (st.devs[i].on) st.devs[i].p.set("value", 1); } catch (e) { } }
+    try { if (st.quant === 0) st.song.set("clip_trigger_quantization", 0); } catch (e) { }
+    try { if (!st.wasArmed) st.src.api.set("arm", 0); } catch (e) { }
+    try { if (!st.wasPlaying) st.song.call("stop_playing"); } catch (e) { }
+    calBusy = false;
+    status(msg);
+}
+
+// another linked device calibrated: same interface, same number
+function setlatency(origin, ms) {
+    if (origin === uid || P.group === 0) return;
+    P.latencyMs = +ms;
+    outlet(0, "latparam", +ms);
+}
+
+function hpf(x) {  // first difference: removes hum and DC so the match follows the transients
+    var y = new Float64Array(x.length);
+    for (var i = 1; i < x.length; i++) y[i] = x[i] - x[i - 1];
+    return y;
+}
+
+// where does `seg` best match inside `rec`? (FFT cross-correlation)
+function xcorrBest(rec, seg) {
+    var n = 1;
+    while (n < rec.length + seg.length) n <<= 1;
+    var ar = new Float64Array(n), ai = new Float64Array(n), br = new Float64Array(n), bi = new Float64Array(n);
+    ar.set(rec); br.set(seg);
+    fft(ar, ai, false); fft(br, bi, false);
+    for (var k = 0; k < n; k++) {             // A * conj(B)
+        var re = ar[k] * br[k] + ai[k] * bi[k], im = ai[k] * br[k] - ar[k] * bi[k];
+        ar[k] = re; ai[k] = im;
+    }
+    fft(ar, ai, true);
+    var best = -1e300, pos = 0, last = rec.length - seg.length;
+    for (var p = 0; p <= last; p++) if (ar[p] > best) { best = ar[p]; pos = p; }
+    var es = 0, er = 0;
+    for (var q = 0; q < seg.length; q++) { es += seg[q] * seg[q]; er += rec[pos + q] * rec[pos + q]; }
+    return { pos: pos, quality: best / (Math.sqrt(es * er) || 1) };
+}
+
+function fft(re, im, inverse) {
+    var n = re.length, i, j, k, len;
+    for (i = 1, j = 0; i < n; i++) {
+        var bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) { var t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+    }
+    for (len = 2; len <= n; len <<= 1) {
+        var ang = 2 * Math.PI / len * (inverse ? 1 : -1), wr = Math.cos(ang), wi = Math.sin(ang);
+        for (i = 0; i < n; i += len) {
+            var cr = 1, ci = 0;
+            for (k = 0; k < len / 2; k++) {
+                var ur = re[i + k], ui = im[i + k];
+                var vr = re[i + k + len / 2] * cr - im[i + k + len / 2] * ci;
+                var vi = re[i + k + len / 2] * ci + im[i + k + len / 2] * cr;
+                re[i + k] = ur + vr; im[i + k] = ui + vi;
+                re[i + k + len / 2] = ur - vr; im[i + k + len / 2] = ui - vi;
+                var ncr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = ncr;
+            }
+        }
+    }
+    if (inverse) for (i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
 }

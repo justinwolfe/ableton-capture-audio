@@ -120,7 +120,7 @@ b.r{color:var(--rec)}
     <div style="display:grid;gap:6px;align-content:start">
      <div class="bigbtn">CAPTURE<span class="pin" style="position:absolute;right:-8px;top:-8px">1</span></div>
      <div class="row">Latency <span class="k">56.8 ms</span></div>
-     <div class="row"><span class="k on" style="flex:1;text-align:center">Launch</span></div>
+     <div class="row" style="gap:2px"><span class="k on" style="padding:1px 4px">Launch</span><span class="k" style="padding:1px 4px">Calibrate</span><span class="pin" style="width:16px;height:16px;font-size:10px">9</span></div>
      <div class="cap">Link <span class="pin" style="width:16px;height:16px;font-size:10px">7</span></div>
      <div class="row" style="gap:2px"><span class="k" style="padding:1px 4px">Off</span><span class="k on" style="padding:1px 4px">All</span><span class="k" style="padding:1px 4px">Sel</span></div>
      <div class="cap">Monitor via</div>
@@ -140,6 +140,7 @@ b.r{color:var(--rec)}
     <li><span class="pin">5</span><div><b>To</b><span>Where the clip goes. New layer by default: a fresh playback track every time.</span></div></li>
     <li><span class="pin">6</span><div><b>Monitor via</b><span>Live if you hear the track through Live, Interface if you use your interface's direct monitoring. Latency (56.75 ms, measured on your inputs) and Launch sit above it.</span></div></li>
     <li><span class="pin">8</span><div><b>Snap</b><span>When you click a bar in the timeline, the length is rounded to 1, 2, 4, 8 or 16 bars. Nearest (3→4, 5→4, 6→8), Up (never leaves out what you clicked), Down (never reaches further back), or No snap.</span></div></li>
+    <li><span class="pin">9</span><div><b>Calibrate</b><span>One click sets Latency for this computer: make some sound for about 10 seconds while Live records 2 bars and the device lines them up with what it heard. Everything is put back afterwards, and linked devices get the same number.</span></div></li>
     <li><span class="pin">7</span><div><b>Link</b><span>Which tracks a press captures: Off (just this one), All (every linked track you played on), or Sel (only the selected track). See below.</span></div></li>
    </ol>
   </div>
@@ -314,7 +315,7 @@ b.r{color:var(--rec)}
    <p><b>Want to change the amp later?</b>Put the device first and choose New layer + FX. The layer is a copy of the track with its plugins, playing your dry take.</p>
    <p><b>Keeping a session</b>Captures go to User Library › Samples › Captured Audio. File › Collect All and Save copies them into the project.</p>
    <p><b>Undo</b>A capture is a few undo steps (track, clip, warp markers). Deleting the layer track is quicker.</p>
-   <p><b>If it ever sounds early or late</b>You changed buffer size or interface. Re-measure the latency (the README in Music › Ableton › Capture Audio explains how).</p>
+   <p><b>If it ever sounds early or late</b>You probably changed buffer size or interface. Press Calibrate and make some sound for about 10 seconds.</p>
   </div>
  </div>
 </section>

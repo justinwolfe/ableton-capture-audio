@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-19 (later)
+- One-click **Calibrate**: Live records 2 bars natively, the device lines it up with what it heard (FFT cross-correlation) and sets Latency; it puts everything back afterwards and copies the value to linked devices.
 - Timeline clicks and drags now only select. CAPTURE (pedal) or double-click makes the clip. Starting the transport, or clicking right of "now", clears the selection.
 - Snap: No snap / nearest / up / down. Clicking a bar in the timeline rounds the capture to 1, 2, 4, 8 or 16 bars. Device widened to 500 px.
 
