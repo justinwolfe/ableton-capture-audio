@@ -79,7 +79,7 @@ b.r{color:var(--rec)}
   <p class="lede">You never arm a track, touch a monitor switch or make a track by hand. Open a new set and it's ready on Vocal, Guitar and Bass DI.</p>
   <div class="steps">
    <div class="step"><div class="n">Play</div><h3>Transport running</h3><p>Improvise over whatever is looping. Every Capture Audio device is quietly keeping the last 150 seconds.</p></div>
-   <div class="step"><div class="n">Press</div><h3>A length, or CAPTURE</h3><p>Tap "4 bars" (or 1, 2, 8, 16), or click a bar in the timeline. Every linked track you played on is captured at the same bar lines; silent ones are skipped.</p></div>
+   <div class="step"><div class="n">Press</div><h3>A length, or CAPTURE</h3><p>Tap "4 bars" (or 1, 2, 8, 16) or CAPTURE. Double-tap if you change your mind. Every linked track you played on is captured at the same bar lines; silent ones are skipped.</p></div>
    <div class="step"><div class="n">Loop</div><h3>A new layer appears</h3><p>"Guitar L1" shows up next to Guitar with the clip already looping, entering at the right bar of the phrase.</p></div>
    <div class="step"><div class="n">Again</div><h3>Stack the next idea</h3><p>Play over the new loop and capture again. L2, L3 and so on line up beside the input track.</p></div>
   </div>
@@ -93,14 +93,14 @@ b.r{color:var(--rec)}
 .face{background:#b9b9b6;border-radius:10px;padding:10px;color:#111;font:600 12px Inter,sans-serif;display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px;box-shadow:0 10px 0 -4px rgba(0,0,0,.18)}
 .face .t{grid-column:1/-1;background:#d6d6d3;border-radius:5px;padding:4px 8px;display:flex;align-items:center;gap:6px}
 .face .t i{width:10px;height:10px;border-radius:50%;background:#ffb31a;display:inline-block}
-.bigbtn{background:#ff4d2e;color:#fff;border-radius:22px;height:56px;display:grid;place-items:center;font:700 14px Inter,sans-serif;position:relative}
+.bigbtn{background:#ffb31a;color:#111;border-radius:22px;height:56px;display:grid;place-items:center;font:700 14px Inter,sans-serif;position:relative}
 .row{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
 .k{background:#e4e4e1;border:1px solid #7d7d7a;border-radius:3px;padding:1px 6px}
 .k.on{background:#ffb31a}
 .k.q{border-radius:9px;flex:1;text-align:center;padding:2px 0;min-width:0;white-space:nowrap}
 .cap{font-weight:500;color:#333;margin:2px 0}
 .pin{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--rec);color:#fff;font:700 12px Inter,sans-serif;flex:none}
-.scr{position:relative;background:#1a1b1c;border-radius:4px;height:104px;overflow:hidden}
+.scr{position:relative;background:#1a1b1c;border-radius:4px;height:128px;overflow:hidden}
 .scr svg{width:100%;height:100%;display:block}
 .scr .pin{position:absolute;left:4px;top:4px}
 .legend{display:grid;gap:12px;margin:0;padding:0;list-style:none}
@@ -118,38 +118,29 @@ b.r{color:var(--rec)}
    <div class="face" aria-label="Drawing of the Capture Audio device panel">
     <div class="t"><i></i>Capture Audio</div>
     <div style="display:grid;gap:6px;align-content:start">
-     <div class="bigbtn">CAPTURE<span class="pin" style="position:absolute;right:-8px;top:-8px">1</span></div>
-     <div class="row">Latency <span class="k">56.8 ms</span></div>
-     <div class="row" style="gap:2px"><span class="k on" style="padding:1px 4px">Launch</span><span class="k" style="padding:1px 4px">Calibrate</span><span class="pin" style="width:16px;height:16px;font-size:10px">9</span></div>
-     <div class="cap">Link <span class="pin" style="width:16px;height:16px;font-size:10px">7</span></div>
-     <div class="row" style="gap:2px"><span class="k" style="padding:1px 4px">Off</span><span class="k on" style="padding:1px 4px">All</span><span class="k" style="padding:1px 4px">Sel</span></div>
-     <div class="cap">Monitor via</div>
-     <div class="row"><span class="k on">Live</span><span class="k">Interface</span><span class="pin">6</span></div>
+     <div class="bigbtn">CAPTURE 4<span class="pin" style="position:absolute;right:-8px;top:-8px">1</span></div>
+     <div class="row"><span class="k" style="flex:1;white-space:nowrap;font-size:11px">End: auto ▾</span><span class="pin" style="width:16px;height:16px;font-size:10px">4</span></div>
+     <div class="row"><span class="k" style="flex:1;white-space:nowrap;font-size:11px">→ New layer ▾</span><span class="pin" style="width:16px;height:16px;font-size:10px">5</span></div>
+     <div class="row" style="gap:3px"><span class="k" style="padding:1px 4px">Undo</span><span class="k" style="padding:1px 4px">Setup</span><span class="pin" style="width:16px;height:16px;font-size:10px">6</span></div>
     </div>
     <div style="display:grid;gap:5px">
-     <div class="scr"><span class="pin">2</span><svg viewBox="0 0 340 104" preserveAspectRatio="none" aria-hidden="true" id="scrsvg"></svg></div>
+     <div class="scr"><span class="pin" style="left:auto;right:4px">2</span><svg viewBox="0 0 340 128" preserveAspectRatio="none" aria-hidden="true" id="scrsvg"></svg></div>
      <div class="row"><span class="k q">1 bar</span><span class="k q">2 bars</span><span class="k q">4 bars</span><span class="k q">8 bars</span><span class="k q">16 bars</span><span class="pin">3</span></div>
-     <div class="row cap">End <span class="k on">Auto</span><span class="k">Last bar</span><span class="k">Next bar</span><span class="pin">4</span><span class="k">Snap: nearest ▾</span><span class="pin">8</span> To <span class="k">New layer ▾</span><span class="pin">5</span></div>
     </div>
    </div>
    <ol class="legend">
-    <li><span class="pin">1</span><div><b>CAPTURE</b><span>Captures with the length you used last (the red marker in the display), or makes the clip from your timeline selection if there is one. Map it to a footswitch or key (Cmd-M / Cmd-K, then click it).</span></div></li>
-    <li><span class="pin">2</span><div><b>Timeline</b><span>Your last 16 bars on the song's grid, showing exactly what a press would take. Click or drag to select bars. Nothing happens until you press CAPTURE (or your pedal) or double-click the selection, so you can review takes with the transport stopped. Snap rounds the selection to a musical length.</span></div></li>
-    <li><span class="pin">3</span><div><b>One-tap lengths</b><span>Each button captures that many bars immediately and becomes the CAPTURE length. Each one can be mapped to a pad or footswitch of its own.</span></div></li>
-    <li><span class="pin">4</span><div><b>End</b><span>Which bar line the capture ends on: the orange line in the timeline. Auto suits almost everything; see below.</span></div></li>
-    <li><span class="pin">5</span><div><b>To</b><span>Where the clip goes. New layer by default: a fresh playback track every time.</span></div></li>
-    <li><span class="pin">6</span><div><b>Monitor via</b><span>Live if you hear the track through Live, Interface if you use your interface's direct monitoring. Latency (56.75 ms, measured on your inputs) and Launch sit above it.</span></div></li>
-    <li><span class="pin">8</span><div><b>Snap</b><span>When you click a bar in the timeline, the length is rounded to 1, 2, 4, 8 or 16 bars. Nearest (3→4, 5→4, 6→8), Up (never leaves out what you clicked), Down (never reaches further back), or No snap.</span></div></li>
-    <li><span class="pin">9</span><div><b>Calibrate</b><span>One click sets Latency for this computer: make some sound for about 10 seconds while Live records 2 bars and the device lines them up with what it heard. Everything is put back afterwards, and linked devices get the same number.</span></div></li>
-    <li><span class="pin">7</span><div><b>Link</b><span>Which tracks a press captures: Off (just this one), All (every linked track you played on), or Sel (only the selected track). See below.</span></div></li>
+    <li><span class="pin">1</span><div><b>CAPTURE</b><span>Tap to capture the last N bars (the number on the button), or your timeline selection if there is one. <b style="display:inline">Tap again</b> while it waits to capture right now. <b style="display:inline">Double-tap</b> to take it back. The button tells you what's happening: CAPTURE 4, WAIT · 3, ✓ DONE, UNDONE.</span></div></li>
+    <li><span class="pin">2</span><div><b>Timeline + readout</b><span>The big line on top says the state ("4 bars 21–24", "Waiting · 3 beats", "✓ Captured 4 bars", "Review" when stopped). Below it, your last 16 bars on the song grid. Click or drag to select bars; nothing happens until CAPTURE or a double-click.</span></div></li>
+    <li><span class="pin">3</span><div><b>One-tap lengths</b><span>Capture that many bars right now, and make it the CAPTURE length. Each one can have its own pad or footswitch.</span></div></li>
+    <li><span class="pin">4</span><div><b>End</b><span>Which bar line the capture ends on. Auto suits almost everything; see below.</span></div></li>
+    <li><span class="pin">5</span><div><b>→ To</b><span>Where the clip goes. New layer by default: a fresh playback track every time.</span></div></li>
+    <li><span class="pin">6</span><div><b>Undo · Setup</b><span>Undo takes back the last capture (it removes the layer track it made), like a double-tap. Setup opens the page you rarely need: Latency and <b style="display:inline">Calibrate</b> (one click measures your interface), Monitor via, Link, Launch and Snap. If any of those isn't at its default, a small badge on the display says so.</span></div></li>
    </ol>
-  </div>
   <div class="read">
-   <p><i style="background:#fff;box-shadow:0 0 0 1px #888"></i><b>White line:</b> now. The newest audio, lined up with the grid.</p>
-   <p><i style="background:#ffb233"></i><b>Orange line:</b> where a press would end. Solid means instant; dashed means it waits for that bar line.</p>
-   <p><i style="background:#ff4d2e;opacity:.6"></i><b>Shaded region:</b> what CAPTURE takes. The caption gives the bar numbers.</p>
-   <p><i style="background:#3ccbdd"></i><b>Cyan flash:</b> just captured. The result appears at the bottom left.</p>
-   <p><i style="background:#5c9eff"></i><b>Blue selection:</b> bars you clicked or dragged. CAPTURE or a double-click makes the clip; a click right of "now", or starting the transport, clears it.</p>
+   <p><i style="background:#ffb31a"></i><b>One accent colour:</b> what a press would take. The shaded region and its end line; dashed means it waits for that bar line, and it pulses while waiting.</p>
+   <p><i style="background:#fff;box-shadow:0 0 0 1px #888"></i><b>Triangle and line:</b> now. The newest audio, lined up with the grid.</p>
+   <p><i style="background:#3ccbdd"></i><b>Second colour:</b> bars you clicked or dragged, with handles. CAPTURE or a double-click makes the clip.</p>
+   <p><i style="background:#808285"></i><b>Ticks along the top:</b> where 1, 2, 4, 8 and 16 bars would start. Colours follow your Live theme.</p>
   </div>
  </div>
 </section>
@@ -315,7 +306,7 @@ b.r{color:var(--rec)}
    <p><b>Want to change the amp later?</b>Put the device first and choose New layer + FX. The layer is a copy of the track with its plugins, playing your dry take.</p>
    <p><b>Keeping a session</b>Captures go to User Library › Samples › Captured Audio. File › Collect All and Save copies them into the project.</p>
    <p><b>Undo</b>A capture is a few undo steps (track, clip, warp markers). Deleting the layer track is quicker.</p>
-   <p><b>If it ever sounds early or late</b>You probably changed buffer size or interface. Press Calibrate and make some sound for about 10 seconds.</p>
+   <p><b>If it ever sounds early or late</b>You probably changed buffer size or interface. Open Setup, press Calibrate and make some sound for about 10 seconds.</p>
   </div>
  </div>
 </section>
@@ -406,14 +397,14 @@ $('#linkGrid').innerHTML=[
  ['Off','','A device set to Off ignores everyone else and only captures from its own buttons.',[['Vocal',0,0],['Guitar',0,0],['Bass DI',0,1]]]
 ].map(([t,tag,p,trs])=>`<div class="lk"><h3>Link: ${t}${tag?`<small>${tag}</small>`:''}</h3><div class="mix">${trs.map(([n,sel,c])=>`<div class="tr ${sel?'sel':''} ${c?'cap':''}">${n}${sel?' (selected)':''}<i></i></div>`).join('')}</div><p>${p}</p></div>`).join('');
 // device display drawing
-{const sv=$('#scrsvg');if(sv){let o='';const L=8,R=332,bars=17,bw=(R-L)/bars;
- o+=`<rect x="${L+12*bw}" y="14" width="${4*bw}" height="76" fill="#ff4d2e" opacity=".18"/>`;
- for(let i=0;i<=bars;i++){const x=L+i*bw;o+=`<line x1="${x}" y1="10" x2="${x}" y2="90" stroke="#5a5c5e" stroke-width="1"/>`;if(i%2==0)o+=`<text x="${x+2}" y="9" font-size="7" fill="#808285" font-family="Arial">${21+i}</text>`}
- let seed=3;for(let i=0;i<16*13;i++){seed=(seed*9301+49297)%233280;const v=.25+.7*(seed/233280),x=L+i*bw/16+4,inside=x>=L+12*bw&&x<L+16*bw;if(x>L+16.5*bw)break;o+=`<rect x="${x}" y="${52-v*30}" width="${bw/16}" height="${v*60}" fill="${inside?'#c8cacc':'#7c7e80'}"/>`}
- const ex=L+16*bw;for(let y=12;y<90;y+=6)o+=`<line x1="${ex}" y1="${y}" x2="${ex}" y2="${y+3}" stroke="#ffb233" stroke-width="2"/>`;
- o+=`<line x1="${L+16.5*bw}" y1="11" x2="${L+16.5*bw}" y2="91" stroke="#fff" stroke-width="1.5"/>`;
- [[1,'1'],[2,'2'],[4,'4'],[8,'8'],[16,'16']].forEach(([n,l])=>{const x=ex-n*bw;o+=`<line x1="${x}" y1="91" x2="${x}" y2="84" stroke="${n==4?'#ff4d2e':'#808285'}" stroke-width="${n==4?2:1}"/><text x="${x+2}" y="101" font-size="7" fill="${n==4?'#ff4d2e':'#808285'}" font-family="Arial">${l}</text>`});
- o+=`<rect x="196" y="13" width="134" height="11" fill="#1a1b1c" opacity=".85"/><text x="200" y="21" font-size="7.5" fill="#c8cacc" font-family="Arial" font-weight="bold">4 bars -> bars 33-36 (waits for bar line)</text>`;
+{const sv=$('#scrsvg');if(sv){let o='';const L=8,R=332,T=38,B=116,bars=17,bw=(R-L)/bars,A='#ffb31a';
+ o+=`<text x="8" y="17" font-size="13" fill="#e8e8e8" font-family="Inter,Arial" font-weight="700">4 bars  33–36</text><text x="8" y="29" font-size="7.5" fill="#9a9c9e" font-family="Inter,Arial">→ new layer · ends at the next bar line</text>`;
+ o+=`<rect x="${L+12*bw}" y="${T}" width="${4*bw}" height="${B-T}" fill="${A}" opacity=".16"/>`;
+ for(let i=0;i<=bars;i++){const x=L+i*bw;o+=`<line x1="${x}" y1="${T}" x2="${x}" y2="${B}" stroke="#3c3e40" stroke-width="1"/>`;if(i%2==0)o+=`<text x="${x+2}" y="125" font-size="7" fill="#808285" font-family="Arial">${21+i}</text>`}
+ let seed=3;const mid=(T+B)/2;for(let i=0;i<16*13;i++){seed=(seed*9301+49297)%233280;const v=.25+.7*(seed/233280),x=L+i*bw/16+4,inside=x>=L+12*bw&&x<L+16*bw;if(x>L+16.5*bw)break;o+=`<rect x="${x}" y="${mid-v*26}" width="${bw/16}" height="${v*52}" fill="${inside?A:'#6c6e70'}" opacity="${inside?.9:1}"/>`}
+ const ex=L+16*bw;for(let y=T;y<B;y+=6)o+=`<line x1="${ex}" y1="${y}" x2="${ex}" y2="${y+3}" stroke="${A}" stroke-width="2"/>`;
+ const nx=L+16.5*bw;o+=`<line x1="${nx}" y1="${T}" x2="${nx}" y2="${B}" stroke="#ddd" stroke-width="1.2"/><path d="M${nx-4} ${T-6}h8l-4 5z" fill="#ddd"/>`;
+ [1,2,4,8,16].forEach(n=>{const x=ex-n*bw;o+=`<line x1="${x}" y1="${T}" x2="${x}" y2="${T+5}" stroke="${n==4?A:'#808285'}" stroke-width="${n==4?2:1}"/>`});
  sv.innerHTML=o}}
 // ring buffer figure
 $('#ring').innerHTML=Array.from({length:24},(_,i)=>`<b class="${i===17?'h':i>=13&&i<17?'k':''}"></b>`).join('');

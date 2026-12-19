@@ -21,7 +21,8 @@ For each track that records a live input (vocal mic, guitar, bass, and so on):
 1. Drag **Capture Audio** from the browser (User Library › Presets › Audio Effects › Max Audio Effect) onto the track.
    - **Last in the chain** if you want your processed tone captured. This is the usual choice.
    - **First in the chain** if you want the dry signal and plan to use **To: New layer + FX** to re-amp later.
-2. **Monitor via:** choose *Live* if you hear that input through Live, or *Interface* if you use the interface's direct monitoring. With Interface, the device outputs silence so you don't hear yourself twice, and it still captures.
+2. Press **Setup** on the device for the settings below, and **Done** to close it.
+   **Monitor via:** choose *Live* if you hear that input through Live, or *Interface* if you use the interface's direct monitoring. With Interface, the device outputs silence so you don't hear yourself twice, and it still captures.
 3. **Link:** leave it on *All* (or *Sel*) on every input you want to capture together. Set it to *Off* for any device that should only respond to its own buttons.
 4. You don't need to arm the track or set its monitor switch. The device sets its own track to monitor **In** whenever it loads or captures. It only does this on tracks that have an input.
 5. **Inputs and layers:** a track counts as an input when its input is a real source. Captured layers are tracks set to **No Input**, sitting directly to the right of their input track. Keep instruments on separate tracks with live inputs between them. That's how Guitar layers never land on the Bass track.
@@ -31,23 +32,24 @@ The dev computer's template is in `templates/Capture Layers (dev computer).als`,
 ## 3. Map your buttons
 - In Live, open MIDI Map (Cmd-M) or Key Map (Cmd-K) and click a button on **one** device: **CAPTURE**, or any of **1 bar / 2 bars / 4 bars / 8 bars / 16 bars**. Assign a pad, footswitch or key. With Link set to All or Sel, that one mapping drives every linked device.
 - With **Link: Sel**, the selected track decides who captures, so one set of mappings covers every instrument.
+- On a single footswitch mapped to CAPTURE: tap = capture, tap again while it waits = capture now, double-tap = take it back. **Undo** can also be mapped on its own.
 
 ## 4. Calibrate the latency (one click, once per interface or buffer size)
 The **Latency** box makes up for the delay of the round trip through your audio interface. **Don't use the "Overall Latency" Live shows in Settings → Audio.** On the dev computer Live showed 7.42 ms, but the real offset was 56.75 ms, because input and output go through different devices there.
 
-1. On any input track with Capture Audio, press **Calibrate** (under the Latency box).
+1. On any input track with Capture Audio, open **Setup** and press **Calibrate** (next to Latency).
 2. **Make some sound for about 10 seconds** while it runs: tap the mic, mute-strum, play anything with clear hits. A noisy input is usually enough on its own, but silence isn't.
 3. The device starts the transport if needed and arms the track. It switches off any plugins before it, so it hears the raw input. Then it has Live record 2 bars natively, lines that recording up against what it heard, and sets **Latency**. Afterwards it puts everything back: it deletes the test clip, disarms the track, switches the plugins back on, restores the launch quantization and stops the transport if it was stopped.
 4. With **Link** set to All or Sel, the value is copied to every linked device, which is what you want when they share an interface. Set Link to Off on a device if it uses a different interface, and calibrate that one separately.
 5. Save your template: File → Save Live Set As Default Set…, or Save Live Set As Template….
 
-The status line shows the result, for example "Calibrated: Latency 56.76 ms (match 1.00)". If there wasn't enough sound, or the result doesn't make sense, it says so and leaves Latency unchanged. Just try again while making more noise. Calibrate again whenever you change the buffer size or the interface.
+The readout shows the result, for example "Calibrated: Latency 56.76 ms (match 1.00)". If there wasn't enough sound, or the result doesn't make sense, it says so and leaves Latency unchanged. Just try again while making more noise. Calibrate again whenever you change the buffer size or the interface.
 
 **Doing it by hand (fallback):** set Latency to 0, session-record 4+ bars on the track, then press "2 bars" (End: Last bar) right after the recording stops. Run `python3 tools/measure_latency.py "<Live's recording.wav>" "<the capture.wav>" <tempo>`. Live's recording is in the set's (or Temp Project's) `Samples/Recorded` folder, and the capture is in `User Library/Samples/Captured Audio`.
 
 ## 5. Check it
 With the transport running, play a couple of bars and tap **2 bars**:
-- The timeline should flash cyan, a new layer track should appear (`<track> L1`), and the loop should start in time.
+- The button should read **✓ DONE**, a new layer track should appear (`<track> L1`), and the loop should start in time.
 - Turn the new clip's warp markers on: there should be one on every bar line.
 - If the loop sounds early or late against the click, press Calibrate again (step 4).
 - If the status line says it couldn't write the file, run `./install.sh` again (the capture folder is missing).

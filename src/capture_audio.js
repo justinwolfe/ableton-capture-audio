@@ -138,6 +138,20 @@ function hear(i) {
     outlet(0, "gain", P.hear === 0 ? 1 : 0);
 }
 function launch(v) { P.launch = v ? 1 : 0; }
+
+// Setup overlay: rarely-changed settings live behind the Setup button (like LFO's overlay)
+var OVERLAY = ["ovPanel", "ovTitle", "ovLatL", "Latency", "Calibrate", "ovMonL", "Monitor", "ovLinkL", "Link mode",
+               "ovLaunchL", "Launch", "ovSnapL", "Snap", "ovHelp"];
+var setupOpen = 0;
+function setup(v) {
+    setupOpen = v ? 1 : 0;
+    for (var i = 0; i < OVERLAY.length; i++) {
+        outlet(0, "tp", "script", "sendbox", OVERLAY[i], "hidden", setupOpen ? 0 : 1);
+        if (setupOpen) outlet(0, "tp", "script", "bringtofront", OVERLAY[i]);
+    }
+}
+var deviceOn = 1;
+function enabled(v) { deviceOn = v ? 1 : 0; }
 // Snap: 0 off, 1 nearest (ties round up), 2 always up, 3 always down
 function snap(v) { P.snap = clampInt(v, 0, 3); }
 
@@ -284,13 +298,106 @@ function newest(info) {
 
 // ---------------------------------------------------------------- trigger
 
+// CAPTURE gestures (also from a footswitch):
+//   tap                      -> capture (or commit the timeline selection, if there is one)
+//   tap again while waiting  -> capture now, ending at the bar line just passed
+//   double-tap (< 450 ms)    -> take it back: cancel a waiting capture, or undo the one just made
+var DOUBLE_TAP_MS = 400;
+var tapTask = null;     // a single tap waits this long to see whether a second one follows
 function pressed(v, nb) {
     if (v === 0 || v === "0") return;
     var now = Date.now();
-    if (now - lastPress < 250) return;
+    if (now - lastPress < 60) return;            // contact bounce
     lastPress = now;
-    if (nb === undefined && VIEW.sel) { commitSelection(); return; }
-    trigger(nb);
+    if (nb !== undefined) { trigger(nb); return; }  // one-tap length buttons act at once
+    if (tapTask) { tapTask.cancel(); tapTask = null; takeBack(); return; }
+    // Decide the bar lines now, from the moment of the press, then act once the double-tap window closes.
+    var Eauto, Enow;
+    try {
+        var info = timing(), n = newest(info);
+        if (n) {
+            var musical = n.pos - latencyBeats(info);
+            Eauto = predictEnd(musical, info.barLen, info.playing);
+            Enow = Math.floor(musical / info.barLen + 1e-6) * info.barLen;
+        }
+    } catch (e) { }
+    VIEW.tapAt = now;
+    tapTask = later(DOUBLE_TAP_MS, function () {
+        tapTask = null;
+        if (VIEW.pending && VIEW.pendingJob) { captureNow(Enow); return; }
+        if (VIEW.sel) { commitSelection(); return; }
+        trigger(undefined, Eauto);
+    });
+}
+
+// mappable Undo button
+function undo(v) { if (v === 0 || v === "0") return; takeBack(); }
+
+function takeBack() {
+    if (VIEW.pendingJob) {
+        var id = VIEW.pendingJob.id;
+        cancelJob(id);
+        messnamed(BUS, "canceljob", uid, id);
+        status("Cancelled");
+        VIEW.flash = { kind: "undone", t: Date.now(), text: "Cancelled", sub: "Nothing was captured", btn: "CANCELLED" };
+        return;
+    }
+    if (!LAST) { status("Nothing to undo"); return; }
+    var id2 = LAST.job;
+    ABORT[id2] = 1;                     // in case its clip isn't placed yet
+    undoLast(id2);
+    messnamed(BUS, "undojob", uid, id2);
+}
+
+function cancelJob(id) {
+    if (VIEW.pendingJob && VIEW.pendingJob.id === id) {
+        if (waitTask) { waitTask.cancel(); waitTask = null; }
+        VIEW.pending = null; VIEW.pendingJob = null;
+    }
+    ABORT[id] = 1;
+}
+function canceljob(origin, id) { if (origin !== uid) cancelJob(id); }
+function undojob(origin, id) { if (origin !== uid) { ABORT[id] = 1; if (LAST && LAST.job === id) undoLast(id); } }
+
+// tap while waiting: don't wait, end at the bar line that already passed
+function captureNow(Eat) {
+    var j = VIEW.pendingJob;
+    if (!j) return;
+    var E = Eat;
+    if (E === undefined) {
+        var info = timing(), n = newest(info);
+        if (!n) return;
+        E = Math.floor((n.pos - latencyBeats(info)) / j.barLen + 1e-6) * j.barLen;
+    }
+    cancelJob(j.id);
+    messnamed(BUS, "canceljob", uid, j.id);
+    if (E <= j.E - j.bars * j.barLen) { status("Too early: no complete bar yet"); return; }
+    trigger(j.bars, E);
+}
+
+var LAST = null;     // the clip this device made last: { job, slotPath, clipName, trackPath, trackName, created }
+var ABORT = {};
+
+function undoLast(id) {
+    var L = LAST;
+    if (!L || (id && L.job !== id)) return;
+    LAST = null;
+    try {
+        var clip = new LiveAPI(L.slotPath + " clip");
+        if (+clip.id === 0 || getStr(clip, "name").indexOf(L.clipName) < 0) { status("Nothing to undo (clip already gone)"); return; }
+        var t = new LiveAPI(L.trackPath);
+        var clipsOnTrack = 0, ns = t.getcount("clip_slots");
+        for (var k = 0; k < ns; k++) if (getNum(new LiveAPI(L.trackPath + " clip_slots " + k), "has_clip")) clipsOnTrack++;
+        if (L.created && getStr(t, "name") === L.trackName && clipsOnTrack === 1) {
+            var m = /tracks (\d+)$/.exec(L.trackPath);
+            new LiveAPI("live_set").call("delete_track", +m[1]);
+            status("Undone: removed " + L.trackName);
+        } else {
+            new LiveAPI(L.slotPath).call("delete_clip");
+            status("Undone: removed the clip from " + L.trackName);
+        }
+        VIEW.flash = { kind: "undone", t: Date.now(), text: "Undone", sub: VIEW.status.replace(/^Undone: r/, "R") };
+    } catch (e) { status("Undo failed: " + e); }
 }
 function bang() { pressed(1); }
 function capture() { pressed(1); }
@@ -352,6 +459,7 @@ function schedule(j) {
     if (!info.playing) { status("Transport stopped before that bar line"); return; }
     var ms = d * 60000 / info.tempo + 80;
     VIEW.pending = { S: j.E - j.bars * j.barLen, E: j.E };
+    VIEW.pendingJob = j;
     status("Waiting for the bar line... (" + j.bars + " bar" + (j.bars > 1 ? "s" : "") + ")");
     waitTask = later(ms, function () { waitTask = null; doCapture(j); });
 }
@@ -359,7 +467,8 @@ function schedule(j) {
 // ---------------------------------------------------------------- capture
 
 function doCapture(j) {
-    VIEW.pending = null;
+    VIEW.pending = null; VIEW.pendingJob = null;
+    if (ABORT[j.id]) return;
     try {
         doCaptureInner(j);
     } catch (e) {
@@ -457,7 +566,7 @@ function doCaptureInner(j) {
     }
 
     VIEW.last = { S: j.E - j.bars * j.barLen, E: j.E, t: Date.now(), bars: j.bars };
-    var meta = { bars: j.bars, barLen: j.barLen, S: j.E - j.bars * j.barLen, E: j.E, len: len, peak: peak };
+    var meta = { job: j.id, bars: j.bars, barLen: j.barLen, S: j.E - j.bars * j.barLen, E: j.E, len: len, peak: peak };
     var trk = sourceTrack();
     var fname = safe(trk.name) + " " + stamp() + " " + j.bars + "bar.wav";
     var path = folder() + "/" + fname;
@@ -560,7 +669,7 @@ function newLayer(src, name, idx) {
     setNoInput(t);
     copyOutput(src.api, t);
     try { t.set("current_monitoring_state", 1); } catch (e) { } // Auto
-    return { path: p, index: idx, name: name, api: t };
+    return { path: p, index: idx, name: name, api: t, created: true };
 }
 
 // a copy of the input track (same plugins), turned into a playback track
@@ -585,7 +694,7 @@ function newFxLayer(src, name) {
     try { t.set("arm", 0); } catch (e) { }
     setNoInput(t);
     try { t.set("current_monitoring_state", 1); } catch (e) { }
-    return { path: p, index: idx, name: name, api: t };
+    return { path: p, index: idx, name: name, api: t, created: true };
 }
 
 function routingList(t, prop) {
@@ -643,6 +752,7 @@ function pickSlot(trk) {
 }
 
 function placeClip(path, markers, meta) {
+    if (ABORT[meta.job]) { status("Cancelled"); return; }
     var src = sourceTrack();
     if (!src.path) { status("Device must be on a track"); return; }
     var prevSel = new LiveAPI("live_set view selected_track");
@@ -667,7 +777,11 @@ function placeClip(path, markers, meta) {
     clip.set("loop_start", 0);
     clip.set("end_marker", L);
     clip.set("start_marker", 0);
-    clip.set("name", meta.bars + " bar" + (meta.bars > 1 ? "s" : "") + " " + clockStr());
+    var clipName = meta.bars + " bar" + (meta.bars > 1 ? "s" : "") + " " + clockStr();
+    clip.set("name", clipName);
+    LAST = { job: meta.job, slotPath: slot.path, clipName: clipName, trackPath: trk.path, trackName: trk.name, created: !!trk.created };
+    VIEW.flash = { kind: "captured", t: Date.now(), text: "Captured " + meta.bars + " bar" + (meta.bars > 1 ? "s" : ""),
+                   sub: "\u2192 " + trk.name + "  \u00b7  double-tap or Undo to take it back" };
 
     var launched = "";
     if (P.launch) {
@@ -857,6 +971,7 @@ function startView() {
 
 function viewFrame() {
     try { updatePeaks(); } catch (e) { }
+    try { updateCapButton(viewState()); } catch (e) { }
     mgraphics.redraw();
 }
 
@@ -902,133 +1017,171 @@ function updatePeaks() {
     VIEW.ok = true;
 }
 
-function rgba(c, a) { mgraphics.set_source_rgba(c[0], c[1], c[2], a === undefined ? 1 : a); }
-var C = {
-    bg: [0.10, 0.105, 0.11], bgFuture: [0.13, 0.135, 0.14], grid: [0.27, 0.28, 0.29], gridBar: [0.40, 0.41, 0.42],
-    text: [0.78, 0.79, 0.80], dim: [0.50, 0.51, 0.52], wave: [0.58, 0.60, 0.62], now: [1, 1, 1],
-    acc: [1.0, 0.33, 0.20], cap: [1.0, 0.33, 0.20], sel: [0.36, 0.62, 1.0], end: [1.0, 0.70, 0.20], done: [0.24, 0.80, 0.87]
-};
+function rgba(c, a) { mgraphics.set_source_rgba(c[0], c[1], c[2], a === undefined ? (c[3] === undefined ? 1 : c[3]) : a); }
+
+// Live theme colors (follow light/dark/high-contrast themes); fallbacks only if a name isn't available
+function tc(name, fb) {
+    try { var c = max.getcolor(name); if (c && c.length >= 3 && !(c[0] === 0 && c[1] === 0 && c[2] === 0 && c[3] === 0)) return c; } catch (e) { }
+    return fb;
+}
+function themeColors() {
+    return {
+        bg: tc("live_lcd_bg", [0.10, 0.105, 0.11, 1]),
+        text: tc("live_lcd_title", [0.86, 0.87, 0.88, 1]),
+        wave: tc("live_lcd_control_fg", [0.70, 0.72, 0.74, 1]),
+        acc: tc("live_control_selection", [1.0, 0.63, 0.20, 1]),
+        alt: tc("live_lcd_control_fg_alt", [0.40, 0.65, 1.0, 1]),
+        dim: tc("live_lcd_control_fg_zombie", [0.45, 0.46, 0.48, 1])
+    };
+}
+
+var FONT = "Ableton Sans Medium", FONT_B = "Ableton Sans Bold";
+var HEAD = 34;          // header band (readout) height
+var capText = "";
+
+function plural(n) { return n + " bar" + (n === 1 ? "" : "s"); }
+function barNo(beat, bl) { return Math.round(beat / bl) + 1; }
+function destName() { return ["this track", "free layer", "new layer", "new layer + FX"][P.dest] || "new layer"; }
+
+// what the device is doing, in one place (drives the readout and the CAPTURE button text)
+function barRange(S, E, bl, cap) {
+    var a = barNo(S, bl), b = barNo(E, bl) - 1;
+    return a >= b ? (cap ? "Bar " : "bar ") + a : (cap ? "Bars " : "bars ") + a + "\u2013" + b;
+}
+function viewState() {
+    var now = Date.now(), bl = VIEW.bl;
+    if (!VIEW.ok) return { big: "Starting", small: VIEW.status || "" , btn: "CAPTURE" };
+    if (P.group === 2 && VIEW.selMine === false && !VIEW.pending)
+        return { big: "Inactive", small: "Track not selected (Link: Sel)", btn: "CAPTURE " + P.bars, inactive: true };
+    if (VIEW.flash && now - VIEW.flash.t < 2500)
+        return { big: (VIEW.flash.kind === "captured" ? "\u2713 " : "") + VIEW.flash.text, small: VIEW.flash.sub || VIEW.status, btn: VIEW.flash.btn || (VIEW.flash.kind === "captured" ? "\u2713 DONE" : "UNDONE"), flash: VIEW.flash.kind };
+    if (VIEW.pending) {
+        var left = Math.max(0, VIEW.pending.E - VIEW.now);
+        var beats = Math.ceil(left - 1e-3);
+        return { big: "Waiting \u00b7 " + beats + (beats === 1 ? " beat" : " beats"),
+                 small: barRange(VIEW.pending.S, VIEW.pending.E, bl, true) + "  \u00b7  tap: now  \u00b7  double-tap: cancel",
+                 btn: "WAIT \u00b7 " + beats, waiting: true };
+    }
+    if (VIEW.sel) {
+        var sl = VIEW.sel;
+        return { big: (VIEW.playing ? "Selection \u00b7 " : "Review \u00b7 ") + plural(sl.n),
+                 small: barRange(sl.S, sl.E, bl, true) + (sl.raw && sl.raw !== sl.n ? " (snapped from " + sl.raw + ")" : "") + "  \u00b7  CAPTURE or double-click to make the clip",
+                 btn: "CAPTURE SEL" };
+    }
+    if (!VIEW.playing) return { big: "Review", small: "Transport stopped \u00b7 click or drag bars to select", btn: "CAPTURE " + P.bars, review: true };
+    var E = VIEW.E, S = E - P.bars * bl;
+    var recent = VIEW.status && now - VIEW.statusT < 5000 && !(VIEW.flash && VIEW.statusT < VIEW.flash.t + 500);
+    return { big: plural(P.bars) + "  " + barRange(S, E, bl, false).replace(/^bars? /, ""),
+             small: recent ? VIEW.status : "\u2192 " + destName() + (E > VIEW.now + 1e-6 ? "  \u00b7  ends at the next bar line" : ""),
+             btn: "CAPTURE " + P.bars };
+}
+
+function updateCapButton(st) {
+    if (st.btn !== capText) { capText = st.btn; outlet(0, "captext", "text", st.btn); outlet(0, "captext", "texton", st.btn); }
+}
 
 function paint() {
     var r = JSTHIS.box.rect, W = r[2] - r[0], H = r[3] - r[1];
-    var g = mgraphics;
+    var g = mgraphics, C = themeColors();
+    var st = viewState();
     rgba(C.bg); g.rectangle(0, 0, W, H); g.fill();
-    g.select_font_face("Arial Bold");
-    g.set_font_size(9.5);
-    if (!VIEW.ok) { rgba(C.dim); g.move_to(8, H / 2 + 3); g.show_text(VIEW.status || "Waiting for audio..."); return; }
 
-    var bl = VIEW.bl, top = 14, bot = H - 13, mid = (top + bot) / 2, amp = (bot - top) / 2 - 2;
-    var right = VIEW.now + 0.6 * bl;                 // a bit of future on the right
-    var left = right - WINDOW_BARS * bl;
-    var ppb = W / (right - left);                    // pixels per beat
+    // header readout: big state line + one small line
+    g.select_font_face(FONT_B); g.set_font_size(15);
+    rgba(st.waiting || st.flash === "captured" ? C.acc : C.text);
+    g.move_to(8, 17); g.show_text(st.big);
+    g.select_font_face(FONT); g.set_font_size(9.5);
+    var small = String(st.small || "");
+    while (small.length > 4 && g.text_measure(small)[0] > W - 16) small = small.slice(0, -2);
+    if (small !== String(st.small || "")) small += "\u2026";
+    rgba(C.text, 0.72); g.move_to(8, 30); g.show_text(small);
+    if (!VIEW.ok) return;
+
+    var bl = VIEW.bl, top = HEAD + 4, bot = H - 14, mid = (top + bot) / 2, amp = (bot - top) / 2 - 1;
+    var right = VIEW.now + 0.6 * bl, left = right - WINDOW_BARS * bl, ppb = W / (right - left);
     var X = function (beat) { return (beat - left) * ppb; };
-    var nowX = X(VIEW.now);
+    var nowX = X(VIEW.now), E = VIEW.E, S = E - P.bars * bl;
+    var SEL = VIEW.sel, hov = SEL || VIEW.drag ? null : hoverTarget(left, ppb);
 
-    // future area
-    rgba(C.bgFuture); g.rectangle(nowX, 0, W - nowX, H); g.fill();
-
-    // capture region preview (selected length), pending, or just captured
-    var E = VIEW.E, S = E - P.bars * bl;
-    var SEL = VIEW.sel;
-    var hov = SEL || VIEW.drag ? null : hoverTarget(left, ppb);
-    if (VIEW.pending) { regionFill(X(VIEW.pending.S), X(VIEW.pending.E), top, bot, C.cap, 0.16 + 0.10 * Math.sin(Date.now() / 120)); }
-    else if (SEL) {
-        regionFill(X(SEL.S), X(SEL.E), top, bot, C.sel, 0.30);
-        rgba(C.sel); g.set_line_width(2);
-        var sx0 = X(SEL.S), sx1 = X(SEL.E);
-        g.move_to(sx0, top - 3); g.line_to(sx0, bot + 1); g.stroke();
-        g.move_to(sx1, top - 3); g.line_to(sx1, bot + 1); g.stroke();
-        g.rectangle(sx0 - 3, top - 4, 6, 4); g.fill(); g.rectangle(sx1 - 3, top - 4, 6, 4); g.fill();
-    }
-    else if (hov) { regionFill(X(hov.S), X(E), top, bot, C.cap, 0.22); }
-    else { regionFill(X(S), X(E), top, bot, C.cap, 0.13); }
-    if (VIEW.last && Date.now() - VIEW.last.t < 1600) {
-        var fade = 1 - (Date.now() - VIEW.last.t) / 1600;
-        regionFill(X(VIEW.last.S), X(VIEW.last.E), top, bot, C.done, 0.45 * fade);
+    // the region a press would take (or the selection, or the waiting capture)
+    var regS = SEL ? SEL.S : hov ? hov.S : VIEW.pending ? VIEW.pending.S : S;
+    var regE = SEL ? SEL.E : VIEW.pending ? VIEW.pending.E : E;
+    var regC = SEL ? C.alt : C.acc;
+    var regA = SEL ? 0.28 : VIEW.pending ? 0.18 + 0.10 * Math.sin(Date.now() / 120) : hov ? 0.24 : 0.16;
+    if (!st.inactive) { rgba(regC, regA); g.rectangle(X(regS), top, Math.max(0, X(regE) - X(regS)), bot - top); g.fill(); }
+    if (st.flash === "captured" && VIEW.last) {
+        var f = 1 - (Date.now() - VIEW.flash.t) / 1600;
+        rgba(C.acc, 0.45 * f); g.rectangle(X(VIEW.last.S), top, X(VIEW.last.E) - X(VIEW.last.S), bot - top); g.fill();
     }
 
-    // grid: beats and bars with numbers
-    var firstBeat = Math.ceil(left);
-    for (var b = firstBeat; b <= right; b++) {
-        var x = Math.round(X(b)) + 0.5;
-        var isBar = Math.abs(b / bl - Math.round(b / bl)) < 1e-6;
+    // grid + bar numbers (bottom)
+    g.set_line_width(1);
+    for (var b = Math.ceil(left); b <= right; b++) {
+        var x = Math.round(X(b)) + 0.5, isBar = Math.abs(b / bl - Math.round(b / bl)) < 1e-6;
         if (!isBar && ppb < 9) continue;
-        rgba(isBar ? C.gridBar : C.grid, isBar ? 1 : 0.6);
-        g.set_line_width(1);
-        g.move_to(x, isBar ? 11 : top); g.line_to(x, bot); g.stroke();
+        rgba(C.text, isBar ? 0.22 : 0.08);
+        g.move_to(x, top); g.line_to(x, bot); g.stroke();
         if (isBar) {
-            var barNo = Math.round(b / bl) + 1;
-            if (ppb * bl > 22 || barNo % 2 === 1) { rgba(C.dim); g.set_font_size(8.5); g.move_to(x + 2, 9); g.show_text(String(barNo)); }
+            var bn = Math.round(b / bl) + 1;
+            if (ppb * bl > 24 || bn % 2 === 1) { g.set_font_size(8.5); rgba(C.text, 0.5); g.move_to(x + 2, H - 3); g.show_text(String(bn)); }
         }
     }
 
-    // waveform (1/16-beat peaks), brighter inside the region that would be captured
+    // waveform: brighter inside the region
     var colW = Math.max(1, ppb / 16);
     var k0 = Math.floor(left * 16), k1 = Math.floor(Math.min(VIEW.now, right) * 16);
-    var regS = SEL ? SEL.S : hov ? hov.S : (VIEW.pending ? VIEW.pending.S : S), regE = SEL ? SEL.E : VIEW.pending ? VIEW.pending.E : E;
     for (var k = k0; k <= k1; k++) {
         var slot = mod(k, NB);
         if (peakKey[slot] !== k) continue;
-        var v = Math.min(1, Math.sqrt(peakVal[slot]) * 1.15);  // sqrt so quiet playing is still visible
+        var v = Math.min(1, Math.sqrt(peakVal[slot]) * 1.15);
         if (v < 0.01) continue;
-        var bx = X(k / 16), inside = k / 16 >= regS && k / 16 < regE;
-        rgba(inside ? C.text : C.wave, inside ? 1 : 0.55);
-        g.rectangle(bx, mid - v * amp, Math.max(1, colW - (colW > 2 ? 0.6 : 0)), Math.max(1, 2 * v * amp)); g.fill();
+        var inside = k / 16 >= regS && k / 16 < regE && !st.inactive;
+        rgba(C.wave, inside ? 1 : 0.42);
+        g.rectangle(X(k / 16), mid - v * amp, Math.max(1, colW - (colW > 2 ? 0.6 : 0)), Math.max(1, 2 * v * amp)); g.fill();
     }
 
-    // length brackets: where 1/2/4/8/16 bars would start, counted back from the end line
-    g.set_font_size(8.5);
-    for (var q = 0; q < BAR_CHOICES.length; q++) {
-        var nb = BAR_CHOICES[q], sx = X(E - nb * bl);
-        if (sx < -1) continue;
-        var sel = nb === P.bars && !hov;
-        rgba(sel ? C.cap : C.dim, sel ? 1 : 0.9);
-        g.set_line_width(sel ? 2 : 1);
-        g.move_to(sx, bot + 1); g.line_to(sx, bot - 7); g.stroke();
-        g.move_to(sx + 2, H - 2); g.show_text(String(nb));
+    // where each length would start: thin ticks along the top of the lane (current one taller, accent)
+    if (!SEL && !st.inactive) for (var q = 0; q < BAR_CHOICES.length; q++) {
+        var nb = BAR_CHOICES[q], sx = Math.round(X(E - nb * bl)) + 0.5;
+        if (sx < 0) continue;
+        var cur = nb === P.bars;
+        rgba(cur ? C.acc : C.text, cur ? 1 : 0.45); g.set_line_width(cur ? 2 : 1);
+        g.move_to(sx, top); g.line_to(sx, top + (cur ? 8 : 5)); g.stroke();
     }
 
-    // end line: solid if already reached, dashed if the capture would wait for it
-    var ex = X(E);
-    rgba(C.end);
-    g.set_line_width(2);
-    if (E <= VIEW.now + 1e-6) { g.move_to(ex, top - 3); g.line_to(ex, bot + 1); g.stroke(); }
-    else { for (var y = top - 3; y < bot; y += 6) { g.move_to(ex, y); g.line_to(ex, Math.min(bot, y + 3)); g.stroke(); } }
-
-    // now line (what you're hearing, latency-aligned)
-    rgba(C.now, 0.9); g.set_line_width(1.5);
-    g.move_to(nowX, top - 3); g.line_to(nowX, bot + 1); g.stroke();
-
-    // Link: Sel and this track isn't selected -> dim everything
-    if (P.group === 2 && VIEW.selMine === false && !VIEW.pending) {
-        rgba(C.bg, 0.6); g.rectangle(0, 0, W, H); g.fill();
+    // selection handles
+    if (SEL) {
+        rgba(C.alt); g.set_line_width(2);
+        [X(SEL.S), X(SEL.E)].forEach(function (hx) { g.move_to(hx, top); g.line_to(hx, bot); g.stroke(); g.rectangle(hx - 3, top - 4, 6, 5); g.fill(); });
     }
-    // caption: what a press would do / what's happening
-    var cap;
-    if (P.group === 2 && VIEW.selMine === false && !VIEW.pending && !hov) cap = "Not selected: presses capture the selected track";
-    else if (VIEW.pending) cap = "Waiting for bar " + (Math.round(VIEW.pending.E / bl) + 1) + "...";
-    else if (SEL) cap = "Bars " + (Math.round(SEL.S / bl) + 1) + "-" + Math.round(SEL.E / bl) + " (" + SEL.n + (SEL.raw && SEL.raw !== SEL.n ? ", snapped from " + SEL.raw : "") + ")  CAPTURE or double-click: make clip";
-    else if (!VIEW.playing) cap = "Transport stopped";
-    else if (hov) cap = "Click to select " + hov.n + " bar" + (hov.n > 1 ? "s" : "") + " (bars " + (Math.round(hov.S / bl) + 1) + "-" + Math.round(E / bl) + ")" + (hov.raw !== hov.n ? "  snapped from " + hov.raw : "");
-    else cap = (P.group === 2 ? "Selected: " : "") + P.bars + " bar" + (P.bars > 1 ? "s" : "") + " -> bars " + (Math.round(S / bl) + 1) + "-" + Math.round(E / bl) + (E > VIEW.now ? "  (waits for bar line)" : "");
-    g.set_font_size(9.5);
-    var tw = g.text_measure(cap)[0];
-    while (tw > W - 14 && cap.length > 8) { cap = cap.slice(0, -2); tw = g.text_measure(cap + "...")[0]; if (tw <= W - 14) { cap += "..."; break; } }
-    rgba(C.bg, 0.85); g.rectangle(W - tw - 10, top - 1, tw + 8, 13); g.fill();
-    rgba(VIEW.pending ? C.end : C.text); g.move_to(W - tw - 6, top + 9); g.show_text(cap);
-    // last status (fades after a few seconds)
-    var age = Date.now() - VIEW.statusT;
-    if (VIEW.status && age < 6000 && !hov && !SEL) {
-        var st = VIEW.status.length > 70 ? VIEW.status.slice(0, 69) + "..." : VIEW.status;
-        var sw = g.text_measure(st)[0];
-        rgba(C.bg, 0.85); g.rectangle(2, bot - 13, sw + 8, 13); g.fill();
-        rgba(C.done, age < 4000 ? 1 : (6000 - age) / 2000); g.move_to(6, bot - 3); g.show_text(st);
-    }
-}
 
-function regionFill(x0, x1, y0, y1, c, a) {
-    if (x1 <= x0) return;
-    rgba(c, a); mgraphics.rectangle(x0, y0, x1 - x0, y1 - y0); mgraphics.fill();
+    // end line: solid = instant, dashed = waits for the bar line
+    if (!SEL && !st.inactive) {
+        var ex = Math.round(X(VIEW.pending ? VIEW.pending.E : E)) + 0.5;
+        rgba(C.acc); g.set_line_width(2);
+        if ((VIEW.pending ? VIEW.pending.E : E) <= VIEW.now + 1e-6) { g.move_to(ex, top - 2); g.line_to(ex, bot); g.stroke(); }
+        else for (var y = top - 2; y < bot; y += 6) { g.move_to(ex, y); g.line_to(ex, Math.min(bot, y + 3)); g.stroke(); }
+    }
+
+    // now line as a playhead (dimmed while stopped)
+    rgba(C.text, VIEW.playing ? 0.95 : 0.35); g.set_line_width(VIEW.playing ? 2 : 1);
+    g.move_to(nowX, top); g.line_to(nowX, bot); g.stroke();
+    g.move_to(nowX - 4, top - 5); g.line_to(nowX + 4, top - 5); g.line_to(nowX, top); g.close_path(); g.fill();
+
+    // badges for settings that change what a capture does (only when not default)
+    var badges = [];
+    if (P.group === 0) badges.push("Link off"); else if (P.group === 2) badges.push("Link: Sel");
+    if (P.hear === 1) badges.push("Monitor: interface");
+    if (!P.launch) badges.push("No launch");
+    if (P.latencyMs === 0) badges.push("Not calibrated");
+    if (badges.length) {
+        var bt = badges.join("  \u00b7  "); g.set_font_size(8.5);
+        var bw = g.text_measure(bt)[0];
+        rgba(C.bg, 0.85); g.rectangle(W - bw - 10, H - 13, bw + 8, 12); g.fill();
+        rgba(C.text, 0.6); g.move_to(W - bw - 6, H - 3); g.show_text(bt);
+    }
+
+    if (st.inactive || !deviceOn) { rgba(C.bg, 0.55); g.rectangle(0, HEAD, W, H - HEAD); g.fill(); }
 }
 
 // hovering a bar earlier than the end line previews "capture from this bar"

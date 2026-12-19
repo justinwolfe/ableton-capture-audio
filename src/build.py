@@ -96,26 +96,30 @@ snap = box("snapshot~", rect=(120, 320, 70, 22), inl=2, outl=1, outtypes=["float
 wire(rec, 0, snap, 0)
 
 # ---------------------------------------------------------------- control
-# the core script runs inside a v8ui, which also draws the live timeline display
-ACC = [1.0, 0.33, 0.2, 1.0]
-v8 = box(None, maxclass="v8ui", rect=(120, 420, 340, 98), inl=1, outl=2,
+# The core script runs inside a v8ui, which also draws the timeline display.
+# Layout: 460 x 169, 8 px outer margins, whole-pixel rects, Ableton Sans, theme colours.
+FONT = "Ableton Sans Medium"
+DISP = (104, 8, 348, 128)
+v8 = box(None, maxclass="v8ui", rect=(120, 420, 348, 128), inl=1, outl=2,
          filename="none", parameter_enable=0, border=0,
          textfile={"text": code, "filename": "none", "flags": 0, "embed": 1, "autowatch": 0},
-         **pres((104, 6, 390, 98)))
+         **pres(DISP))
 phead = box("prepend head", rect=(120, 350, 90, 22), inl=1, outl=1)
 wire(snap, 0, phead, 0)
 wire(phead, 0, v8, 0)
 wire(v8, 1, snap, 0)
 
-rt = box("route status ring out rec gain barsparam linkparam cal latparam", rect=(120, 540, 360, 22), inl=1, outl=10)
+rt = box("route status ring out rec gain barsparam linkparam cal latparam captext tp", rect=(120, 560, 420, 22), inl=1, outl=12)
+tpat = box("thispatcher", rect=(560, 600, 80, 22), inl=1, outl=2, outtypes=["", ""])
+wire(rt, 10, tpat, 0)
 wire(v8, 0, rt, 0)
 wire(rt, 1, ring, 0)
 wire(rt, 2, outb, 0)
 wire(rt, 3, rec, 0)
 wire(rt, 4, gpk, 0)
+wire(rt, 7, calb, 0)
 
-thisdev = box("live.thisdevice", rect=(500, 20, 90, 22), inl=1, outl=3,
-              outtypes=["bang", "int", "int"])
+thisdev = box("live.thisdevice", rect=(500, 20, 90, 22), inl=1, outl=3, outtypes=["bang", "int", "int"])
 tbb = box("t b b", rect=(500, 50, 40, 22), inl=1, outl=2, outtypes=["bang", "bang"])
 wire(thisdev, 0, tbb, 0)
 dsp = box("dspstate~", rect=(560, 80, 70, 22), inl=1, outl=4, outtypes=["int", "float", "int", "int"])
@@ -126,123 +130,186 @@ wire(psr, 0, v8, 0)
 rdy = box("prepend ready", rect=(500, 140, 90, 22), inl=1, outl=1)
 wire(thisdev, 0, rdy, 0)
 wire(rdy, 0, v8, 0)
+pen = box("prepend enabled", rect=(600, 140, 100, 22), inl=1, outl=1)
+wire(thisdev, 1, pen, 0)
+wire(pen, 0, v8, 0)
 rbus = box("r capaudio_bus", rect=(700, 20, 100, 22), inl=0, outl=1)
 wire(rbus, 0, v8, 0)
 
 # ---------------------------------------------------------------- UI
+_lab = [0]
 
 
-def label(text, r, size=9.0):
-    box(text, maxclass="live.comment", rect=(900, 20 + 25 * _n[0] % 400, 80, 18), inl=1, outl=0,
-        fontsize=size, textjustification=0, **pres(r))
+def label(text, r, size=9.0, varname=None, hidden=0):
+    _lab[0] += 1
+    extra = {"varname": varname} if varname else {}
+    if hidden:
+        extra["hidden"] = 1
+    box(text, maxclass="live.comment", rect=(900, 20 + 22 * _lab[0], 120, 18), inl=1, outl=0,
+        fontsize=size, fontname=FONT, textjustification=0, **extra, **pres(r))
 
 
 def toprepend(obj, word, x):
-    pr = box("prepend " + word, rect=(x, 700, 110, 22), inl=1, outl=1)
+    pr = box("prepend " + word, rect=(x, 760, 110, 22), inl=1, outl=1)
     wire(obj, 0, pr, 0)
     wire(pr, 0, v8, 0)
 
 
-btn = box(None, maxclass="live.text", rect=(20, 620, 90, 40), inl=1, outl=2, outtypes=["", ""],
-          mode=0, text="CAPTURE", texton="CAPTURE", fontsize=13.0, fontface=1,
-          bgcolor=ACC, activebgcolor=ACC, bgoncolor=ACC, activebgoncolor=ACC,
-          textcolor=[1, 1, 1, 1], activetextcolor=[1, 1, 1, 1], textoncolor=[1, 1, 1, 1], activetextoncolor=[1, 1, 1, 1],
-          rounded=8.0,
-          annotation="Capture with the last length you used (the highlighted bracket in the display). MIDI/key-mappable.",
-          **pres((6, 6, 92, 52)),
-          **param("Capture", "Capture", 2, enum=["off", "on"],
-                  info="Capture with the last length you used (shown in the display)"))
-toprepend(btn, "pressed", 20)
+def ann(name, text):
+    return {"annotation_name": name, "annotation": text}
 
-# one-tap capture buttons, each its own mappable parameter
+
+ACCENT = {"bgcolor": {"expression": "themecolor.live_control_selection"},
+          "activebgcolor": {"expression": "themecolor.live_control_selection"},
+          "bgoncolor": {"expression": "themecolor.live_control_selection"},
+          "activebgoncolor": {"expression": "themecolor.live_control_selection"},
+          "textcolor": {"expression": "themecolor.live_lcd_bg"},
+          "activetextcolor": {"expression": "themecolor.live_lcd_bg"},
+          "textoncolor": {"expression": "themecolor.live_lcd_bg"},
+          "activetextoncolor": {"expression": "themecolor.live_lcd_bg"}}
+
+
+def with_colors(p, colors):
+    p = dict(p)
+    p["saved_attribute_attributes"] = dict(p["saved_attribute_attributes"], **colors)
+    return p
+
+
+CAP_INFO = ("Tap: capture the last N bars (N is shown on the button). With a timeline selection, makes the clip from "
+            "the selection. Tap again while waiting: capture now, ending at the bar line just passed. "
+            "Double-tap: take it back (cancel a waiting capture or undo the one just made). Map it to a footswitch.")
+btn = box(None, maxclass="live.text", rect=(20, 620, 88, 84), inl=1, outl=2, outtypes=["", ""],
+          mode=0, text="CAPTURE 4", texton="CAPTURE 4", fontsize=12.0, fontname="Ableton Sans Bold", rounded=6.0,
+          **ann("Capture", CAP_INFO), **pres((8, 8, 88, 84)),
+          **with_colors(param("Capture", "Capture", 2, enum=["off", "on"], info=CAP_INFO), ACCENT))
+toprepend(btn, "pressed", 20)
+wire(rt, 9, btn, 0)
+
+# one-tap lengths: a segmented row under the display, each its own mappable parameter
 for k, nb in enumerate([1, 2, 4, 8, 16]):
-    q = box(None, maxclass="live.text", rect=(140 + 70 * k, 620, 64, 20), inl=1, outl=2, outtypes=["", ""],
-            mode=0, text="%d bar%s" % (nb, "" if nb == 1 else "s"), texton="%d bar%s" % (nb, "" if nb == 1 else "s"),
-            fontsize=10.0, fontface=1,
-            annotation="Capture the last %d bar%s right now (and make it the CAPTURE length)." % (nb, "" if nb == 1 else "s"),
-            **pres((104 + 79 * k, 108, 74, 20)),
-            **param("Capture %d" % nb, "Cap %d" % nb, 2, enum=["off", "on"],
-                    info="Capture the last %d bar%s" % (nb, "" if nb == 1 else "s")))
+    txt = "%d bar%s" % (nb, "" if nb == 1 else "s")
+    info = "Capture the last %s right now and make it the CAPTURE length." % txt
+    q = box(None, maxclass="live.text", rect=(140 + 70 * k, 620, 68, 19), inl=1, outl=2, outtypes=["", ""],
+            mode=0, text=txt, texton=txt, fontsize=9.5, fontname=FONT, rounded=0.0,
+            **ann("Capture %s" % txt, info), **pres((104 + 70 * k, 142, 68, 19)),
+            **param("Capture %d" % nb, "Cap %d" % nb, 2, enum=["off", "on"], info=info))
     pr = box("prepend quick %d" % nb, rect=(140 + 70 * k, 660, 64, 22), inl=1, outl=1)
     wire(q, 0, pr, 0)
     wire(pr, 0, v8, 0)
 
 # hidden: the remembered CAPTURE length (saved with the set)
 tb = box(None, maxclass="live.tab", rect=(560, 620, 120, 20), inl=1, outl=3, outtypes=["", "", "float"],
-         num_lines_patching=1, num_lines_presentation=1, fontsize=10.0,
+         num_lines_patching=1, num_lines_presentation=1, fontsize=9.0, fontname=FONT, livemode=1,
          **param("Bars", "Bars", 2, enum=["1", "2", "4", "8", "16"], initial=2, unitstyle=9,
                  info="Length used by the CAPTURE button"))
 toprepend(tb, "bars", 560)
 wire(rt, 5, tb, 0)
 
-label("End", (104, 133, 24, 14))
-te = box(None, maxclass="live.tab", rect=(700, 620, 120, 20), inl=1, outl=3, outtypes=["", "", "float"],
-         num_lines_patching=1, num_lines_presentation=1, fontsize=10.0,
-         **pres((126, 132, 150, 16)),
-         **param("End", "End", 2, enum=["Auto", "Last bar", "Next bar"], initial=0, unitstyle=9,
-                 info="Which bar line the capture ends on (the orange line in the display). Auto: pressed in the "
-                      "first beat of a bar -> the line you just passed, otherwise it waits for the next one."))
+# left column under CAPTURE: End, To, Undo (self-describing menus, no separate labels)
+END_INFO = ("Which bar line the capture ends on (the solid/dashed line in the display). Auto: pressed in the first beat "
+            "of a bar -> the line you just passed, otherwise it waits for the next one.")
+te = box(None, maxclass="live.menu", rect=(700, 620, 88, 17), inl=1, outl=3, outtypes=["", "", "float"],
+         fontsize=9.0, fontname=FONT, **ann("End", END_INFO), **pres((8, 98, 88, 17)),
+         **param("End", "End", 2, enum=["End: auto", "End: last bar", "End: next bar"], initial=0, info=END_INFO))
 toprepend(te, "endmode", 700)
 
-ts = box(None, maxclass="live.menu", rect=(1300, 620, 90, 20), inl=1, outl=3, outtypes=["", "", "float"],
-         fontsize=10.0, **pres((282, 132, 84, 16)),
-         **param("Snap", "Snap", 2, enum=["No snap", "Snap: nearest", "Snap: up", "Snap: down"], initial=1,
-                 info="When you click a bar in the timeline, round the capture to a musical length (1, 2, 4, 8 or 16 bars). "
-                      "Nearest (ties round up), always up (include everything you clicked), always down, or no snap."))
-toprepend(ts, "snap", 1300)
-
-label("To", (372, 133, 16, 14))
-dm = box(None, maxclass="live.menu", rect=(840, 620, 100, 20), inl=1, outl=3, outtypes=["", "", "float"],
-         fontsize=10.0, **pres((390, 132, 104, 16)),
-         **param("Destination", "Dest", 2, enum=["This track", "Free layer", "New layer", "New layer + FX"], initial=2,
-                 info="This track; Free layer: reuse an idle loop track right of this one (else make one); "
-                      "New layer: a new playback track every time, routed like this one; New layer + FX: a copy "
-                      "of this track with its plugins (put Capture Audio first to capture dry)"))
+TO_INFO = ("Where the clip goes. New layer: a new playback track every time, routed like this one. Free layer: reuse "
+           "an idle layer track. New layer + FX: a copy of this track with its plugins (put Capture Audio first to "
+           "capture dry). This track: the input track itself.")
+dm = box(None, maxclass="live.menu", rect=(840, 620, 88, 17), inl=1, outl=3, outtypes=["", "", "float"],
+         fontsize=9.0, fontname=FONT, **ann("Destination", TO_INFO), **pres((8, 120, 88, 17)),
+         **param("Destination", "Dest", 2, enum=["\u2192 This track", "\u2192 Free layer", "\u2192 New layer", "\u2192 New + FX"],
+                 initial=2, info=TO_INFO))
 toprepend(dm, "dest", 840)
 
-label("Latency", (6, 62, 44, 14))
-nl = box(None, maxclass="live.numbox", rect=(960, 620, 60, 16), inl=1, outl=2, outtypes=["", "float"],
-         fontsize=10.0, **pres((50, 62, 48, 15)),
-         **param("Latency", "Latency", 0, mmin=-200.0, mmax=500.0, initial=56.75, unitstyle=2,
-                 info="Audio interface round-trip latency in ms (56.75 measured on this Mac, same for the MV7 and both Scarlett inputs). Plugins placed before this device are compensated automatically."))
+UNDO_INFO = "Undo the last capture (removes its clip, or the layer track it created). While waiting: cancel. Same as double-tapping CAPTURE."
+tu = box(None, maxclass="live.text", rect=(1460, 620, 60, 17), inl=1, outl=2, outtypes=["", ""],
+         mode=0, text="Undo", texton="Undo", fontsize=9.0, fontname=FONT,
+         **ann("Undo Capture", UNDO_INFO), **pres((8, 143, 42, 18)),
+         **param("Undo Capture", "Undo", 2, enum=["off", "on"], info=UNDO_INFO))
+toprepend(tu, "undo", 1460)
+
+# Setup toggle (opens the overlay; not a stored parameter)
+SETUP_INFO = "Show the setup page: latency and Calibrate, monitoring, Link, Launch, Snap."
+tsu = box(None, maxclass="live.text", rect=(1540, 620, 50, 17), inl=1, outl=2, outtypes=["", ""],
+          mode=1, text="Setup", texton="Done", fontsize=9.0, fontname=FONT,
+          **ann("Setup", SETUP_INFO), **pres((54, 143, 42, 18)),
+          **param("Setup", "Setup", 2, enum=["off", "on"], info=SETUP_INFO))
+tsu_b = boxes[-1]["box"]
+tsu_b["saved_attribute_attributes"]["valueof"]["parameter_invisible"] = 2   # hidden: not automated, no undo entries
+toprepend(tsu, "setup", 1540)
+
+# ---------------- Setup overlay (covers the display; hidden until Setup is on)
+OX, OY = DISP[0], DISP[1]
+box(None, maxclass="panel", rect=(1000, 800, 348, 128), inl=1, outl=0, varname="ovPanel", hidden=1,
+    mode=0, rounded=0, bgcolor=[0.2, 0.2, 0.2, 1.0],
+    saved_attribute_attributes={"bgfillcolor": {"expression": "themecolor.live_surface_bg"},
+                                "bgcolor": {"expression": "themecolor.live_surface_bg"},
+                                "bordercolor": {"expression": "themecolor.live_contrast_frame"}},
+    border=1, **pres(DISP))
+label("Setup", (OX + 8, OY + 6, 120, 16), size=11.0, varname="ovTitle", hidden=1)
+
+label("Latency", (OX + 8, OY + 28, 70, 15), varname="ovLatL", hidden=1)
+LAT_INFO = ("Audio interface round-trip latency in ms. Press Calibrate to measure it (make some sound for ~10 s). "
+            "Plugins placed before this device are compensated automatically.")
+nl = box(None, maxclass="live.numbox", rect=(960, 620, 60, 17), inl=1, outl=2, outtypes=["", "float"],
+         fontsize=9.0, fontname=FONT, hidden=1, **ann("Latency", LAT_INFO), **pres((OX + 82, OY + 27, 60, 17)),
+         **param("Latency", "Latency", 0, mmin=-200.0, mmax=500.0, initial=56.75, unitstyle=9, info=LAT_INFO))
+boxes[-1]["box"]["saved_attribute_attributes"]["valueof"]["parameter_units"] = "%.2f ms"
 toprepend(nl, "latency", 960)
-wire(rt, 7, calb, 0)
 wire(rt, 8, nl, 0)
-
-tl = box(None, maxclass="live.text", rect=(1040, 620, 60, 20), inl=1, outl=2, outtypes=["", ""],
-         mode=1, text="Launch", texton="Launch", fontsize=10.0, **pres((6, 80, 45, 15)),
-         **param("Launch", "Launch", 2, enum=["off", "on"], initial=1,
-                 info="Launch the new clip right away, in phase with the song"))
-toprepend(tl, "launch", 1040)
-
-tc = box(None, maxclass="live.text", rect=(1380, 620, 60, 20), inl=1, outl=2, outtypes=["", ""],
-         mode=0, text="Calibrate", texton="Calibrate", fontsize=9.0,
-         annotation="Measure this input's latency: Live records 2 bars natively and the device lines them up with what it heard. Make some sound while it runs (tap the mic, mute-strum). Sets Latency here and on linked devices.",
-         **pres((53, 80, 45, 15)),
-         **param("Calibrate", "Calib", 2, enum=["off", "on"],
-                 info="Measure and set Latency automatically (make some sound for a few seconds while it runs)"))
+CAL_INFO = ("Measure this input's latency: Live records 2 bars natively and the device lines them up with what it heard. "
+            "Make some sound while it runs. Sets Latency here and on linked devices; everything is put back afterwards.")
+tc = box(None, maxclass="live.text", rect=(1380, 620, 70, 17), inl=1, outl=2, outtypes=["", ""],
+         mode=0, text="Calibrate", texton="Calibrate", fontsize=9.0, fontname=FONT, hidden=1,
+         **ann("Calibrate", CAL_INFO), **pres((OX + 146, OY + 27, 70, 17)),
+         **param("Calibrate", "Calib", 2, enum=["off", "on"], info=CAL_INFO))
 toprepend(tc, "calibrate", 1380)
 
-label("Link", (6, 98, 92, 12))
-tk = box(None, maxclass="live.tab", rect=(1120, 620, 120, 20), inl=1, outl=3, outtypes=["", "", "float"],
-         num_lines_patching=1, num_lines_presentation=1, fontsize=9.5,
-         **pres((6, 111, 92, 15)),
-         **param("Link mode", "Link", 2, enum=["Off", "All", "Sel"], initial=1, unitstyle=9,
-                 info="Off: only this device, only its own buttons. All: a press on any linked device captures "
-                      "every linked track (silent ones skipped). Sel: a press on any linked device captures only "
-                      "the selected track (or the input that owns a selected layer). All/Sel is shared by every linked device."))
+label("Monitor via", (OX + 8, OY + 52, 70, 15), varname="ovMonL", hidden=1)
+MON_INFO = ("Live: you hear this track through Live. Interface: you monitor on your audio interface, so this device "
+            "passes silence (it still captures). The track is kept on monitor In either way.")
+hv = box(None, maxclass="live.tab", rect=(1200, 620, 134, 17), inl=1, outl=3, outtypes=["", "", "float"],
+         num_lines_patching=1, num_lines_presentation=1, fontsize=9.0, fontname=FONT, livemode=1, hidden=1,
+         **ann("Monitor via", MON_INFO), **pres((OX + 82, OY + 51, 134, 17)),
+         **param("Monitor", "Monitor", 2, enum=["Live", "Interface"], initial=0, unitstyle=9, info=MON_INFO))
+toprepend(hv, "hear", 1200)
+
+label("Link", (OX + 8, OY + 76, 70, 15), varname="ovLinkL", hidden=1)
+LINK_INFO = ("Off: only this device, only its own buttons. All: a press on any linked device captures every linked track "
+             "(silent ones skipped). Sel: only the selected track (or the input that owns a selected layer). "
+             "All/Sel is shared by every linked device.")
+tk = box(None, maxclass="live.tab", rect=(1120, 620, 134, 17), inl=1, outl=3, outtypes=["", "", "float"],
+         num_lines_patching=1, num_lines_presentation=1, fontsize=9.0, fontname=FONT, livemode=1, hidden=1,
+         **ann("Link", LINK_INFO), **pres((OX + 82, OY + 75, 134, 17)),
+         **param("Link mode", "Link", 2, enum=["Off", "All", "Sel"], initial=1, unitstyle=9, info=LINK_INFO))
 toprepend(tk, "link", 1120)
 wire(rt, 6, tk, 0)
 
-label("Monitor via", (6, 129, 92, 12))
-hv = box(None, maxclass="live.tab", rect=(1200, 620, 120, 20), inl=1, outl=3, outtypes=["", "", "float"],
-         num_lines_patching=1, num_lines_presentation=1, fontsize=10.0,
-         **pres((6, 142, 92, 15)),
-         **param("Monitor", "Monitor", 2, enum=["Live", "Interface"], initial=0, unitstyle=9,
-                 info="Live: you hear this track through Live. Interface: you monitor on your audio interface, "
-                      "so this device passes silence (it still captures everything). Either way the track is kept "
-                      "on monitor In so the device always hears your input."))
-toprepend(hv, "hear", 1200)
+label("Launch", (OX + 8, OY + 100, 70, 15), varname="ovLaunchL", hidden=1)
+LAUNCH_INFO = "Launch the new clip right away, entering at the right bar of the phrase."
+tl = box(None, maxclass="live.text", rect=(1040, 620, 48, 17), inl=1, outl=2, outtypes=["", ""],
+         mode=1, text="Off", texton="On", fontsize=9.0, fontname=FONT, hidden=1,
+         **ann("Launch", LAUNCH_INFO), **pres((OX + 82, OY + 99, 40, 17)),
+         **param("Launch", "Launch", 2, enum=["off", "on"], initial=1, info=LAUNCH_INFO))
+toprepend(tl, "launch", 1040)
+
+label("Snap", (OX + 132, OY + 100, 34, 15), varname="ovSnapL", hidden=1)
+SNAP_INFO = ("When you click or drag bars in the timeline, round to a musical length (1, 2, 4, 8 or 16 bars): "
+             "nearest (ties round up), always up, always down, or off.")
+ts = box(None, maxclass="live.menu", rect=(1300, 620, 84, 17), inl=1, outl=3, outtypes=["", "", "float"],
+         fontsize=9.0, fontname=FONT, hidden=1, **ann("Snap", SNAP_INFO), **pres((OX + 164, OY + 99, 84, 17)),
+         **param("Snap", "Snap", 2, enum=["Off", "Nearest", "Up", "Down"], initial=1, info=SNAP_INFO))
+toprepend(ts, "snap", 1300)
+
+label("Settings here rarely change. Badges in the display show any that differ from the defaults.",
+      (OX + 230, OY + 28, 110, 70), size=8.5, varname="ovHelp", hidden=1)
+for bx in boxes[-1:]:
+    bx["box"]["linecount"] = 5
+
+# Push banks (8 per bank)
+BANKS = {"0": {"index": 0, "name": "Capture", "parameters": ["Capture", "Capture 1", "Capture 2", "Capture 4", "Capture 8", "Capture 16", "End", "Destination"]},
+         "1": {"index": 1, "name": "Setup", "parameters": ["Undo Capture", "Latency", "Calibrate", "Monitor", "Link mode", "Launch", "Snap", "Bars"]}}
 
 patcher = {
     "patcher": {
@@ -253,16 +320,16 @@ patcher = {
         "openrect": [0.0, 0.0, 0.0, 169.0],
         "bglocked": 0,
         "openinpresentation": 1,
-        "default_fontsize": 10.0,
+        "default_fontsize": 9.0,
         "default_fontface": 0,
-        "default_fontname": "Arial Bold",
+        "default_fontname": "Ableton Sans Medium",
         "gridonopen": 1,
         "gridsize": [8.0, 8.0],
         "gridsnaponopen": 1,
         "objectsnaponopen": 1,
         "statusbarvisible": 2,
         "toolbarvisible": 1,
-        "devicewidth": 500.0,
+        "devicewidth": 460.0,
         "description": "Retroactively capture the last N bars of audio, grid-aligned, into a clip",
         "digest": "",
         "tags": "",
@@ -272,6 +339,7 @@ patcher = {
         "boxes": boxes,
         "lines": lines,
         "dependency_cache": [],
+        "parameters": {"parameterbanks": BANKS, "inherited_shortname": 1},
         "latency": 0,
         "is_mpe": 0,
         "external_mpe_tuning_enabled": 0,

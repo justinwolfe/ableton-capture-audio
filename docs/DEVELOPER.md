@@ -37,34 +37,48 @@ It was built on 2026-12-19 for Live 12.4.17 Suite (bundled Max 9.1.5) on this Ma
 
 You never need to arm a track or change a monitor setting.
 
-### Controls
+### The face (redesigned 2026-12-19, after a review of Ableton's own devices)
+Left: the big **CAPTURE** button, then **End** and **→ To** menus, then **Undo** and **Setup**. Right: the timeline with a readout on top, and a row of length buttons under it. Everything uses Live's theme colours and Ableton Sans, so it follows your theme like the stock devices.
+
+**CAPTURE gestures** (the same on a footswitch mapped to it):
+| Gesture | What happens |
+|---|---|
+| **Tap** | Captures the last N bars (N is on the button: "CAPTURE 4"). If there's a timeline selection, makes the clip from the selection ("CAPTURE SEL"). |
+| **Tap again while waiting** | Capture now: stops waiting and ends at the bar line that has already passed. |
+| **Double-tap** (two taps within 0.4 s) | Take it back: cancels a waiting capture, or undoes the capture just made. Undo deletes the layer track it created (if it holds only that clip), otherwise just the clip. With Link on, linked devices undo theirs too. |
+
+A single tap acts 0.4 s after the press (to see whether a second tap follows), but the bar lines are worked out from the moment you pressed, so the timing is the same as an instant press. The length buttons act at once.
+
+The button text follows the state: **CAPTURE 4**, **WAIT · 3** (beats left), **✓ DONE**, **UNDONE / CANCELLED**, **CAPTURE SEL**.
 
 | Control | Options | What it does |
 |---|---|---|
-| **CAPTURE** (big button) | button | Captures with the **last length you used**, shown as the highlighted bracket in the display. **If there's a selection in the timeline, it makes the clip from the selection instead.** Mappable. |
-| **1 bar / 2 bars / 4 bars / 8 bars / 16 bars** | buttons | One tap captures that many bars right away and makes it the CAPTURE length. Each one is its own mappable parameter ("Capture 1" … "Capture 16"), so a footswitch or pad can be set up per length. |
-| **Timeline display** | click / drag / double-click | **Click or drag selects bars, and creates nothing.** Click: from that bar to the end line. Drag: any range of whole bars. Both are rounded by Snap. **Make the clip** with CAPTURE (or its pedal) or by **double-clicking** the selection. Click empty space right of the white "now" line to clear it. Starting the transport clears it too, so a pedal press while you play never commits an old selection. |
-| **Snap** | No snap / **Snap: nearest** / Snap: up / Snap: down | When you click a bar in the timeline, the length is rounded to 1, 2, 4, 8 or 16 bars. **Nearest** (ties round up: 3→4, 5→4, 6→8, 12→16), **up** (never leaves out the bar you clicked: 5→8, 9→16), **down** (never reaches further back than you clicked: 3→2, 7→4). With No snap you get exactly the bars you clicked. The hover caption shows "snapped from N". |
-| **End** | **Auto** / Last bar / Next bar | **Auto**: if you press in the first beat of a bar (or the first half of a short bar), the capture ends at the bar line you just passed. Otherwise it waits for the next bar line, so you can press during your last bar. **Last bar** and **Next bar** always use that bar line. |
-| **To** (clip goes to) | This track / Free layer / **New layer** / New layer + FX | See *Destinations* below. |
-| **Monitor via** | **Live** / Interface | **Live**: you hear the track through Live as usual. **Interface**: you monitor on your audio interface (direct monitoring), so the device outputs silence and you don't hear yourself twice. It still captures everything either way. The default set has Vocal on Interface and Guitar and Bass on Live. |
-| **Latency** + **Calibrate** | ms (default **56.75**) / button | Your audio interface's round-trip latency. **Calibrate** measures it on its own (see *One-click calibration* below) and copies it to linked devices. Plugins placed *before* the device are compensated automatically on top of this. Don't use the Overall Latency Live shows in Settings: on the dev computer it's 7.42 ms against a real 56.75 ms. |
-| **Launch** | on | Starts the new clip in time with the song. |
-| **Link** | Off / **All** / Sel | **Off**: only this device, and only its own buttons. **All**: pressing any button on any linked device captures every linked track at the same bar lines (tracks you didn't play on are skipped). **Sel**: pressing any button on any linked device captures **only the selected track**. Selecting one of a track's layers counts as selecting that track. All and Sel are one shared setting: switch it on any device and every linked device follows. New layer tracks no longer steal the selection. |
+| **CAPTURE** | button | See above. Mappable ("Capture"). |
+| **1 bar … 16 bars** | buttons | One tap captures that many bars right away and makes it the CAPTURE length. Each is its own mappable parameter ("Capture 1" … "Capture 16"). |
+| **End** | **End: auto** / last bar / next bar | **Auto**: pressed in the first beat of a bar (or the first half of a short bar), the capture ends at the bar line you just passed; otherwise it waits for the next one. |
+| **→ To** | This track / Free layer / **New layer** / New + FX | See *Destinations*. |
+| **Undo** | button | Same as double-tapping CAPTURE. Mappable ("Undo Capture"). |
+| **Setup** | toggle | Opens the setup page over the display (below). Not automatable. |
+| **Timeline** | click / drag / double-click | Click or drag **selects** bars (rounded by Snap); nothing is created. CAPTURE or a double-click makes the clip. Click right of the "now" line to clear; starting the transport clears it too. |
 
-The text line at the bottom of the device shows what happened, for example "Captured 4 bars -> Guitar L2 slot 1, playing (enters at beat 9)".
+**Setup page** (rarely changed; when one differs from the default, a small badge on the display says so, e.g. "Link: Sel", "Monitor: interface", "No launch", "Not calibrated"):
+| Control | Options | What it does |
+|---|---|---|
+| **Latency** + **Calibrate** | ms (default 56.75) / button | Interface round trip. **Calibrate** measures it (see *One-click calibration*). Plugins before the device are added automatically. Don't use Live's "Overall Latency" readout. |
+| **Monitor via** | **Live** / Interface | Interface: the device passes silence (direct monitoring); it still captures. |
+| **Link** | Off / **All** / Sel | Off: only this device. All: any press captures every linked track. Sel: only the selected track (or the input owning a selected layer). Shared by every linked device. |
+| **Launch** | **On** / Off | Start the new clip in time, entering at the right bar. |
+| **Snap** | Off / **Nearest** / Up / Down | Rounds timeline selections to 1, 2, 4, 8 or 16 bars. Nearest: ties round up (3→4, 6→8). Up: 5→8. Down: 3→2. |
+
+Every control has Info View text (hover it) and the Push banks are **Capture** (Capture, Capture 1–16, End, Destination) and **Setup** (Undo, Latency, Calibrate, Monitor, Link, Launch, Snap, Bars).
 
 ### The display
-The dark strip shows the last 16 bars and the bar in progress, scrolling with the song:
-- **Bar numbers** across the top are your song's bars.
-- **The waveform** is your input, *already shifted by the latency*, so it sits exactly where it will be cut. It's brighter inside the region a press would capture.
-- **The white line** is "now" (the newest audio, aligned to the grid).
-- **The orange line** is where a capture pressed now would end. It's **solid** if that bar line has already passed (an instant capture) and **dashed** if the capture would wait for it (Auto later in a bar, or Next bar).
-- **The shaded region** is what CAPTURE would take. The caption at the top right says the same in words, for example "4 bars -> bars 21-24 (waits for bar line)".
-- **The small markers along the bottom**, labelled 1, 2, 4, 8 and 16, show where each length would start. The current CAPTURE length is drawn in red.
-- **Hovering** over an earlier bar previews "Click to select N bars" (rounded by **Snap**). **Clicking or dragging** makes a **blue selection** with handles, captioned for example "Bars 1-4 (4, snapped from 5)". It stays put while the transport is stopped, so you can review and adjust it. **CAPTURE** or a **double-click** turns it into the clip. A click inside the selection keeps it, and a click right of "now" clears it.
-- **A waiting capture** pulses. **A finished capture** flashes cyan, and the result message shows at the bottom left for a few seconds.
-- The display only has history from the moment the device loaded, at most 150 s.
+- **Readout** (top): one big line that says the state, and one small line with the detail. Ready: "4 bars  21–24 / → new layer · ends at the next bar line". Waiting: "Waiting · 3 beats" in the accent colour. After a capture: "✓ Captured 4 bars / → Guitar L2 · double-tap or Undo to take it back". Stopped: "Review". With Link: Sel on an unselected track: "Inactive · Track not selected (Link: Sel)", and the display dims.
+- **Waveform**: your input, already shifted by the latency, on the song grid; brighter inside the region a press would take.
+- **One accent colour** (your theme's selection colour) marks what a press would capture: the region, and the end line (solid if that bar line has passed, **dashed** if it will wait). A waiting capture pulses.
+- **Selection** uses the theme's second colour, with handles.
+- Small **ticks** along the top show where 1, 2, 4, 8 and 16 bars would start. **Bar numbers** are along the bottom. A triangle marks "now" (dim when stopped).
+- History starts when the device loads, up to 150 s.
 
 ### Destinations
 - **New layer** (default): makes a new plain audio track for every capture. The track has No Input, monitor on Auto, the source track's color and the source track's output routing. In the template the source tracks output to FULL MIX, so the new track lands inside that group. New tracks go at the end of the source track's *layer block* (see below), named `<track> L1`, `L2`, and so on.
@@ -79,7 +93,8 @@ The dark strip shows the last 16 bars and the bar in progress, scrolling with th
 - **History:** 150 seconds of history per device. At 110 BPM in 4/4 that's about 68 bars.
 - **Memory:** about 86 MB per device at 48 kHz (3 channels of 32-bit float).
 - **Files:** captures are 32-bit float WAVs in `Samples/Captured Audio`. **File → Collect All and Save** copies them into a project.
-- **Undo:** each capture is several undo steps, because Live records the track creation, the clip and the warp markers separately.
+- **Undo:** use the device's Undo (or double-tap CAPTURE): it removes the clip or the layer track in one go. Live's own Undo needs several steps, because Live records the track creation, the clip and the warp markers separately.
+- **Track creation is slow in the big set:** on the dev computer, Live freezes for about 12 s whenever a track is created or deleted in the full template (seen 2026-12-19, also when ableton-js creates a plain audio track, so it's Live/the set, not the device). New layer captures and Undo of a layer wait for that. If it bothers you, use **Free layer** with a few empty layer tracks prepared in the template, or This track.
 - **Placement:** put the device **at the end** of the chain to capture processed sound (the default), or **first** to capture dry signal.
 
 ---
@@ -156,9 +171,11 @@ r capaudio_bus → v8 (linked captures from other devices)
 ```
 python3 build.py "/path/to/Capture Audio.amxd"
 ```
-Then reload the device in Live. Devices already in a set keep their embedded copy until you replace them. Each control in the patch is a `live.*` parameter, and the value goes to the JS through `prepend <function>` (`pressed`, `quick <n>`, `calibrate`, `link`, `snap`, `bars`, `endmode`, `dest`, `hear`, `launch`, `link`, `latency`).
+Then reload the device in Live. Each control in the patch is a `live.*` parameter, and the value goes to the JS through `prepend <function>` (`pressed`, `quick <n>`, `undo`, `setup`, `calibrate`, `link`, `snap`, `bars`, `endmode`, `dest`, `hear`, `launch`, `latency`; `enabled` from live.thisdevice). The JS talks back through one `route`: `status ring out rec gain barsparam linkparam cal latparam captext tp`. `captext` sets the CAPTURE button's text; `tp` goes to a `thispatcher`, which shows and hides the setup overlay with `script sendbox <varname> hidden 0/1` (setting `.hidden` from JS, and `script show`, both did nothing inside Live).
 
-**The display** is the same script: it runs in a `v8ui` (500 × 169 device, display at 104,6 sized 390 × 98). Every 40 ms a `Task` calls `updatePeaks()`, which reads only the samples written since the last frame (channels 1–3 of the ring). It shifts each sample to its latency-corrected beat position and keeps a peak per 1/16 beat in an 8192-slot ring. It also reads tempo, time signature and position through one cached `LiveAPI`, and caches the chain latency for 2 s. `paint()` draws with `mgraphics`; mouse handling is in `onidle`, `onidleout`, `onclick`, `ondrag` and `ondblclick`. `VIEW.sel` holds the selection in song beats, and `commitSelection()` turns it into a normal job (`trigger(n, E)`), so Link All and Sel apply to selections too. Colors are in the `C` table near the end of the JS. `WINDOW_BARS` sets how many bars are visible.
+**Layout rules** (from the UI review): 460 × 169 device, 8 px margins, whole-pixel rects, Ableton Sans Medium 9 everywhere (Bold for the readout and CAPTURE), colours only from theme names (`themecolor.live_control_selection` etc. on live.* objects, `max.getcolor()` in the v8ui), parameter long names never change (Live recalls values by long name). Push banks are in the patcher's `parameters.parameterbanks`.
+
+**The display** is the same script: it runs in a `v8ui` (460 × 169 device, display at 104,8 sized 348 × 128). Every 40 ms a `Task` calls `updatePeaks()`, which reads only the samples written since the last frame (channels 1–3 of the ring). It shifts each sample to its latency-corrected beat position and keeps a peak per 1/16 beat in an 8192-slot ring. It also reads tempo, time signature and position through one cached `LiveAPI`, and caches the chain latency for 2 s. `paint()` draws with `mgraphics`; mouse handling is in `onidle`, `onidleout`, `onclick`, `ondrag` and `ondblclick`. `VIEW.sel` holds the selection in song beats, and `commitSelection()` turns it into a normal job (`trigger(n, E)`), so Link All and Sel apply to selections too. Colours come from `themeColors()` (Live theme names with fallbacks); `viewState()` decides the readout and button text, `paint()` draws. `WINDOW_BARS` sets how many bars are visible.
 For debugging, set `DEBUGLOG = true` in the JS. Every log line is then appended to `Samples/Captured Audio/.capture_audio_log.txt`. This was used during development because the Max console wasn't reachable.
 
 ### ableton-js test helpers (`~/Projects/ableton-harness/scripts`)
