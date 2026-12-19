@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-19 (later)
+- Timeline clicks and drags now only select. CAPTURE (pedal) or double-click makes the clip. Starting the transport, or clicking right of "now", clears the selection.
 - Snap: No snap / nearest / up / down. Clicking a bar in the timeline rounds the capture to 1, 2, 4, 8 or 16 bars. Device widened to 500 px.
 
 ## 2026-12-19

@@ -289,6 +289,7 @@ function pressed(v, nb) {
     var now = Date.now();
     if (now - lastPress < 250) return;
     lastPress = now;
+    if (nb === undefined && VIEW.sel) { commitSelection(); return; }
     trigger(nb);
 }
 function bang() { pressed(1); }
@@ -860,6 +861,7 @@ function updatePeaks() {
         playing: getNum(viewSong, "is_playing") ? true : false
     };
     var num = getNum(viewSong, "signature_numerator") || 4, den = getNum(viewSong, "signature_denominator") || 4;
+    if (info.playing && !VIEW.playing && VIEW.sel) VIEW.sel = null;   // a selection is for stopped/paused review
     VIEW.bl = num * 4 / den; VIEW.tempo = info.tempo; VIEW.playing = info.playing;
     var h = readHead();
     if (h === null) { VIEW.ok = false; return; }
@@ -895,7 +897,7 @@ function rgba(c, a) { mgraphics.set_source_rgba(c[0], c[1], c[2], a === undefine
 var C = {
     bg: [0.10, 0.105, 0.11], bgFuture: [0.13, 0.135, 0.14], grid: [0.27, 0.28, 0.29], gridBar: [0.40, 0.41, 0.42],
     text: [0.78, 0.79, 0.80], dim: [0.50, 0.51, 0.52], wave: [0.58, 0.60, 0.62], now: [1, 1, 1],
-    acc: [1.0, 0.33, 0.20], cap: [1.0, 0.33, 0.20], end: [1.0, 0.70, 0.20], done: [0.24, 0.80, 0.87]
+    acc: [1.0, 0.33, 0.20], cap: [1.0, 0.33, 0.20], sel: [0.36, 0.62, 1.0], end: [1.0, 0.70, 0.20], done: [0.24, 0.80, 0.87]
 };
 
 function paint() {
@@ -918,8 +920,17 @@ function paint() {
 
     // capture region preview (selected length), pending, or just captured
     var E = VIEW.E, S = E - P.bars * bl;
-    var hov = hoverTarget(left, ppb);
+    var SEL = VIEW.sel;
+    var hov = SEL || VIEW.drag ? null : hoverTarget(left, ppb);
     if (VIEW.pending) { regionFill(X(VIEW.pending.S), X(VIEW.pending.E), top, bot, C.cap, 0.16 + 0.10 * Math.sin(Date.now() / 120)); }
+    else if (SEL) {
+        regionFill(X(SEL.S), X(SEL.E), top, bot, C.sel, 0.30);
+        rgba(C.sel); g.set_line_width(2);
+        var sx0 = X(SEL.S), sx1 = X(SEL.E);
+        g.move_to(sx0, top - 3); g.line_to(sx0, bot + 1); g.stroke();
+        g.move_to(sx1, top - 3); g.line_to(sx1, bot + 1); g.stroke();
+        g.rectangle(sx0 - 3, top - 4, 6, 4); g.fill(); g.rectangle(sx1 - 3, top - 4, 6, 4); g.fill();
+    }
     else if (hov) { regionFill(X(hov.S), X(E), top, bot, C.cap, 0.22); }
     else { regionFill(X(S), X(E), top, bot, C.cap, 0.13); }
     if (VIEW.last && Date.now() - VIEW.last.t < 1600) {
@@ -945,7 +956,7 @@ function paint() {
     // waveform (1/16-beat peaks), brighter inside the region that would be captured
     var colW = Math.max(1, ppb / 16);
     var k0 = Math.floor(left * 16), k1 = Math.floor(Math.min(VIEW.now, right) * 16);
-    var regS = hov ? hov.S : (VIEW.pending ? VIEW.pending.S : S), regE = VIEW.pending ? VIEW.pending.E : E;
+    var regS = SEL ? SEL.S : hov ? hov.S : (VIEW.pending ? VIEW.pending.S : S), regE = SEL ? SEL.E : VIEW.pending ? VIEW.pending.E : E;
     for (var k = k0; k <= k1; k++) {
         var slot = mod(k, NB);
         if (peakKey[slot] !== k) continue;
@@ -987,16 +998,18 @@ function paint() {
     var cap;
     if (P.group === 2 && VIEW.selMine === false && !VIEW.pending && !hov) cap = "Not selected: presses capture the selected track";
     else if (VIEW.pending) cap = "Waiting for bar " + (Math.round(VIEW.pending.E / bl) + 1) + "...";
+    else if (SEL) cap = "Bars " + (Math.round(SEL.S / bl) + 1) + "-" + Math.round(SEL.E / bl) + " (" + SEL.n + (SEL.raw && SEL.raw !== SEL.n ? ", snapped from " + SEL.raw : "") + ")  CAPTURE or double-click: make clip";
     else if (!VIEW.playing) cap = "Transport stopped";
-    else if (hov) cap = "Click: capture " + hov.n + " bar" + (hov.n > 1 ? "s" : "") + " (bars " + (Math.round(hov.S / bl) + 1) + "-" + Math.round(E / bl) + ")" + (hov.raw !== hov.n ? "  snapped from " + hov.raw : "");
+    else if (hov) cap = "Click to select " + hov.n + " bar" + (hov.n > 1 ? "s" : "") + " (bars " + (Math.round(hov.S / bl) + 1) + "-" + Math.round(E / bl) + ")" + (hov.raw !== hov.n ? "  snapped from " + hov.raw : "");
     else cap = (P.group === 2 ? "Selected: " : "") + P.bars + " bar" + (P.bars > 1 ? "s" : "") + " -> bars " + (Math.round(S / bl) + 1) + "-" + Math.round(E / bl) + (E > VIEW.now ? "  (waits for bar line)" : "");
     g.set_font_size(9.5);
     var tw = g.text_measure(cap)[0];
+    while (tw > W - 14 && cap.length > 8) { cap = cap.slice(0, -2); tw = g.text_measure(cap + "...")[0]; if (tw <= W - 14) { cap += "..."; break; } }
     rgba(C.bg, 0.85); g.rectangle(W - tw - 10, top - 1, tw + 8, 13); g.fill();
     rgba(VIEW.pending ? C.end : C.text); g.move_to(W - tw - 6, top + 9); g.show_text(cap);
     // last status (fades after a few seconds)
     var age = Date.now() - VIEW.statusT;
-    if (VIEW.status && age < 6000 && !hov) {
+    if (VIEW.status && age < 6000 && !hov && !SEL) {
         var st = VIEW.status.length > 70 ? VIEW.status.slice(0, 69) + "..." : VIEW.status;
         var sw = g.text_measure(st)[0];
         rgba(C.bg, 0.85); g.rectangle(2, bot - 13, sw + 8, 13); g.fill();
@@ -1027,12 +1040,64 @@ function viewGeom() {
     return { left: left, ppb: W / (right - left) };
 }
 
+// Mouse: clicking and dragging only SELECT bars. Nothing is created until you press CAPTURE
+// (or its mapped pedal/key) or double-click the selection. Click empty space right of "now" to clear.
+// Selections are in song bars, so they stay put while the transport is stopped; starting the
+// transport clears them so a pedal press during playing never commits a stale selection.
 function onidle(x, y) { VIEW.hoverX = x; }
 function onidleout() { VIEW.hoverX = -1; }
+
+function beatAtX(x) { var gm = viewGeom(); return gm.left + x / gm.ppb; }
+
+function selectionFromClick(x) {
+    var bl = VIEW.bl, beat = beatAtX(x);
+    if (beat >= VIEW.now) return null;                       // clicked the future area: clear
+    var S = Math.floor(beat / bl + 1e-6) * bl, E = VIEW.E;
+    var n = Math.round((E - S) / bl);
+    if (n < 1) { E = S + bl; n = 1; }                        // clicked inside the bar in progress
+    var raw = n;
+    if (P.snap) { n = snapBars(n, P.snap); S = E - n * bl; }
+    return { S: S, E: E, n: n, raw: raw };
+}
+
+function selectionFromDrag(x0, x1) {
+    var bl = VIEW.bl, b0 = beatAtX(x0), b1 = beatAtX(x1);
+    var maxE = Math.ceil(VIEW.now / bl - 1e-6) * bl;          // up to the end of the bar in progress
+    b0 = Math.min(b0, maxE - 1e-6); b1 = Math.min(b1, maxE - 1e-6);
+    var lo = Math.min(b0, b1), hi = Math.max(b0, b1);
+    var S = Math.floor(lo / bl + 1e-6) * bl, E = Math.ceil(hi / bl - 1e-6) * bl;
+    if (E <= S) E = S + bl;
+    var n = Math.round((E - S) / bl), raw = n;
+    if (P.snap) {
+        n = snapBars(n, P.snap);
+        if (b1 >= b0) E = S + n * bl;                         // dragging right: keep the left edge
+        else S = E - n * bl;                                   // dragging left: keep the right edge
+    }
+    return { S: S, E: E, n: n, raw: raw };
+}
+
 function onclick(x, y) {
     if (!VIEW.ok) return;
-    VIEW.hoverX = x;
-    var gm = viewGeom(), hv = hoverTarget(gm.left, gm.ppb);
-    if (hv) { lastPress = 0; trigger(hv.n, VIEW.E); }
+    VIEW.drag = { x0: x, moved: false };
+    var b = beatAtX(x);
+    if (VIEW.sel && b >= VIEW.sel.S && b < VIEW.sel.E) return;   // clicking inside keeps it (so double-click commits it)
+    VIEW.sel = selectionFromClick(x);
 }
-function ondblclick(x, y) { }
+function ondrag(x, y, but) {
+    if (!VIEW.ok || !VIEW.drag) return;
+    if (Math.abs(x - VIEW.drag.x0) > 3) VIEW.drag.moved = true;
+    if (VIEW.drag.moved) VIEW.sel = selectionFromDrag(VIEW.drag.x0, x);
+    if (!but) VIEW.drag = null;                               // mouse released
+}
+function ondblclick(x, y) {
+    if (!VIEW.ok) return;
+    if (!VIEW.sel) VIEW.sel = selectionFromClick(x);
+    if (VIEW.sel) { lastPress = 0; commitSelection(); }
+}
+
+function commitSelection() {
+    var sel = VIEW.sel;
+    if (!sel) return;
+    VIEW.sel = null;
+    trigger(sel.n, sel.E);
+}
