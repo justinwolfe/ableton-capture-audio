@@ -130,7 +130,7 @@ b.r{color:var(--rec)}
    </div>
    <ol class="legend">
     <li><span class="pin">1</span><div><b>CAPTURE</b><span>Tap to capture the last N bars (the number on the button), or your timeline selection if there is one. <b style="display:inline">Tap again</b> while it waits to capture right now. <b style="display:inline">Double-tap</b> to take it back. The button tells you what's happening: CAPTURE 4, WAIT · 3, ✓ DONE, UNDONE.</span></div></li>
-    <li><span class="pin">2</span><div><b>Timeline + readout</b><span>The big line on top says the state ("4 bars 21–24", "Waiting · 3 beats", "✓ Captured 4 bars", "Review" when stopped). Below it, your last 16 bars on the song grid. Click or drag to select bars; nothing happens until CAPTURE or a double-click.</span></div></li>
+    <li><span class="pin">2</span><div><b>Timeline + readout</b><span>The big line on top says the state ("4 bars 21–24", "Waiting · 3 beats", "✓ Captured 4 bars", "Review" when stopped). Below it, your last 16 bars on the song grid. Click or drag to select bars; nothing happens until CAPTURE or a double-click. Each clip keeps a bar of padding on both sides, outside its loop: if the window was a little off, just drag the loop.</span></div></li>
     <li><span class="pin">3</span><div><b>One-tap lengths</b><span>Capture that many bars right now, and make it the CAPTURE length. Each one can have its own pad or footswitch.</span></div></li>
     <li><span class="pin">4</span><div><b>End</b><span>Which bar line the capture ends on. Auto suits almost everything; see below.</span></div></li>
     <li><span class="pin">5</span><div><b>→ To</b><span>Where the clip goes. New layer by default: a fresh playback track every time.</span></div></li>
@@ -400,7 +400,7 @@ function tick(now){
 requestAnimationFrame(tick);
 // destinations
 const D=[
- ['New layer','default','A fresh playback track every capture, routed into the same bus and colored like the input. Layers pile up left to right.',[['Guitar','in'],['Guitar L1','l'],['Guitar L2','l'],['Guitar L3','new'],['Bass DI','in']]],
+ ['New layer','default','The next empty layer track next to the input, or a fresh one when they're all used (routed into the same bus, colored like the input). Keep a few empty ones in your template and Live never has to stop to make a track.',[['Guitar','in'],['Guitar L1','l'],['Guitar L2','l'],['Guitar L3','new'],['Bass DI','in']]],
  ['Free layer','','Reuses a layer that isn\'t playing anything. Makes a new one only if they\'re all busy.',[['Guitar','in'],['Guitar L1','l'],['Guitar L2','free'],['Bass DI','in']]],
  ['New layer + FX','','A copy of the input track with all its plugins, playing back your take. Put the device first to capture dry and re-amp later.',[['Guitar','in'],['Guitar L1','newfx'],['Bass DI','in']]],
  ['This track','','Puts the clip on the input track itself. Mostly for one-offs: the input stays on monitor In, so you won\'t hear the clip there.',[['Guitar','inclip'],['Bass DI','in']]]

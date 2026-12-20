@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-20
+- **Padding** (Setup → Pad, default 1 bar): clips keep extra audio/notes on each side of the loop, outside its markers, so a window that's a little off can be fixed by dragging the loop. Validated: Guitar 2-bar capture with markers at −4, 0, 4, 8 beats and the file end pinned at 10.52 beats; MIDI 2-bar capture with notes from −4.0 to 9.0 beats and the loop at 0–8.
+- **Empty layers first**: New layer / New layer + FX use an existing layer track with no clips before making a new one (no track-creation freeze). Validated on Guitar → Guitar L1; Undo removed only the clip.
+
 ## 2026-12-19 (Capture Notes)
 - New **Capture Notes** MIDI effect, built from the same script (`build.py --midi`). It logs incoming notes with their beat position (read from the same beat clock, accurate to one signal vector) and writes the last N bars into a new MIDI clip: notes cut on the bar lines, notes up to a 1/32 early pulled onto the first beat, sustain pedal folded into note lengths.
 - Same face, readout, gestures, Undo, Snap, End, Launch and Link as Capture Audio; Link works across both devices (one press captures audio and MIDI tracks at the same bar lines). Latency is shared only between devices of the same kind.

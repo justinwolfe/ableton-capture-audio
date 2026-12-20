@@ -35,6 +35,11 @@ The dev computer's template is in `templates/Capture Layers (dev computer).als`,
 3. **Setup → Calibrate** while playing some notes in time for ~10 s (see step 4). Live's own MIDI recording is the reference, so captured notes sit where Live would have recorded them.
 4. **→ New layer** makes a copy of the track (same instrument and effects) with No Input, and puts the clip there. On a heavy set, making a track takes Live a few seconds (see DEVELOPER.md); **→ Free layer** with a couple of empty copies prepared avoids that.
 
+## 2c. Spare layer tracks (recommended)
+Making a track can make Live stall for a few seconds in a big set. To avoid it, keep a few empty layer tracks right after each input: Capture fills the leftmost empty one first and only makes a new track when they're all used.
+- Audio: create a plain audio track right of the input, input **No Input**, name it e.g. `Guitar L1`, and duplicate it a few times. No plugins (or, if you use New layer + FX, duplicate the input track itself and set the copy to No Input).
+- MIDI: duplicate the instrument track, remove Capture Notes from the copy, set its input to **No Input**.
+
 ## 3. Map your buttons
 - In Live, open MIDI Map (Cmd-M) or Key Map (Cmd-K) and click a button on **one** device: **CAPTURE**, or any of **1 bar / 2 bars / 4 bars / 8 bars / 16 bars**. Assign a pad, footswitch or key. With Link set to All or Sel, that one mapping drives every linked device.
 - With **Link: Sel**, the selected track decides who captures, so one set of mappings covers every instrument.

@@ -46,7 +46,7 @@ var lastPress = 0;
 var handledJobs = {};
 var wmStyle = null; // which add_warp_marker calling style works (learned at runtime)
 
-var P = { bars: 4, endMode: 0, dest: 2, link: 1, launch: 1, latencyMs: 0, hear: 0, group: 1, snap: 1 };
+var P = { bars: 4, endMode: 0, dest: 2, link: 1, launch: 1, latencyMs: 0, hear: 0, group: 1, snap: 1, pad: 1 };
 
 var LOGFILE = DEFAULT_HOME + SUBFOLDER + "/.capture_audio_log.txt";
 var DEBUGLOG = false; // set true to append log lines to .capture_audio_log.txt in the capture folder
@@ -151,7 +151,7 @@ function launch(v) { P.launch = v ? 1 : 0; }
 
 // Setup overlay: rarely-changed settings live behind the Setup button (like LFO's overlay)
 var OVERLAY = ["ovPanel", "ovTitle", "ovLatL", "Latency", "Calibrate", "ovLinkL", "Link mode",
-               "ovLaunchL", "Launch", "ovSnapL", "Snap", "ovHelp"].concat(IS_MIDI ? [] : ["ovMonL", "Monitor"]);
+               "ovLaunchL", "Launch", "ovSnapL", "Snap", "ovPadL", "Padding", "ovHelp"].concat(IS_MIDI ? [] : ["ovMonL", "Monitor"]);
 var setupOpen = 0;
 function setup(v) {
     setupOpen = v ? 1 : 0;
@@ -164,6 +164,9 @@ var deviceOn = 1;
 function enabled(v) { deviceOn = v ? 1 : 0; }
 // Snap: 0 off, 1 nearest (ties round up), 2 always up, 3 always down
 function snap(v) { P.snap = clampInt(v, 0, 3); }
+// Padding: extra bars kept in the clip on each side of the loop (outside its markers), so a window that
+// is a bit off can be fixed by dragging the loop. 0 = off, 1 = 1 bar, 2 = 2 bars.
+function pad(v) { P.pad = clampInt(v, 0, 2); }
 
 // Snap a bar count to a musical length (1, 2, 4, 8, 16) using the Snap mode.
 var SNAP_LENGTHS = [1, 2, 4, 8, 16];
@@ -536,25 +539,32 @@ function doCaptureInner(j) {
     var F = frames();
     var latB = latencyBeats(info);
 
-    // bar lines from E back to S (descending), shifted by input latency
+    // bar lines from E back to S (descending), shifted by input latency, then the padding bars before S
+    var padBars = P.pad;
     var targets = [];
-    for (var k = 0; k <= j.bars; k++) targets.push(j.E - k * j.barLen + latB);
+    for (var k = 0; k <= j.bars + padBars; k++) targets.push(j.E - k * j.barLen + latB);
     if (n.pos < targets[0] - 1e-6) { status("That bar line hasn't been reached yet"); return; }
 
     var w = walkTargets(info, n, targets);
-    var found = w.found, done = w.done, pos = w.pos;
-    if (!done) {
+    var found = w.found, pos = w.pos;
+    var nWin = j.bars + 1;                       // targets[0..j.bars] are the window itself
+    for (var k2 = 0; k2 < nWin; k2++) if (found[k2] === undefined) {
         var have = Math.floor((n.pos - pos) / j.barLen);
         status("Only ~" + Math.max(0, have) + " bars of history at this tempo. Try fewer bars.");
         return;
     }
+    var preBars = 0;                             // padding before: as many whole bars as the history holds
+    while (preBars < padBars && found[nWin + preBars] !== undefined) preBars++;
 
-    var startIdx = found[targets.length - 1];
+    var winStart = found[j.bars];
     var endIdx = found[0];
-    var len = endIdx - startIdx;
-    if (len <= 0) { status("Nothing to capture (transport stopped?)"); return; }
+    if (endIdx - winStart <= 0) { status("Nothing to capture (transport stopped?)"); return; }
+    var startIdx = found[j.bars + preBars];
+    // padding after: what has already been recorded past the end line, up to the same length
+    var postSamps = Math.max(0, Math.min(Math.round(padBars * j.barLen * 60 / info.tempo * sr), n.idx + 1 - endIdx));
+    var len = endIdx + postSamps - startIdx;
 
-    // copy audio
+    // copy audio (loudness is judged on the window only)
     OUT.send("sizeinsamps", len);
     var peak = 0;
     for (var ch = 1; ch <= 2; ch++) {
@@ -562,22 +572,30 @@ function doCaptureInner(j) {
         while (o < len) {
             var c = Math.min(65536, len - o);
             var data = readBack(ch, startIdx + o + c, c);
-            for (var z = 0; z < data.length; z++) { var av = Math.abs(data[z]); if (av > peak) peak = av; }
+            for (var z = 0; z < data.length; z++) {
+                var gi = startIdx + o + z;
+                if (gi >= winStart && gi < endIdx) { var av = Math.abs(data[z]); if (av > peak) peak = av; }
+            }
             OUT.poke(ch, o, data);
             o += c;
         }
     }
     if (peak < 0.0003 && !j.force) { status("Silent here, skipped (linked capture)"); return; }
 
-    // warp markers: one per bar line, in seconds from file start
+    // warp markers: one per bar line, in seconds from file start; beat 0 = the window's start,
+    // padding bars before it get negative beats (Live keeps them outside the loop)
     var markers = [];
-    for (var b = 0; b <= j.bars; b++) {
-        var fi = found[targets.length - 1 - b];
+    for (var b = -preBars; b <= j.bars; b++) {
+        var fi = found[j.bars - b];
         markers.push({ beat: b * j.barLen, sec: (fi - startIdx) / sr });
     }
 
+    // where the end of the file falls on the grid (the padding after the loop)
+    var tailBeat = j.bars * j.barLen + postSamps / sr * info.tempo / 60;
+
     VIEW.last = { S: j.E - j.bars * j.barLen, E: j.E, t: Date.now(), bars: j.bars };
-    var meta = { job: j.id, bars: j.bars, barLen: j.barLen, S: j.E - j.bars * j.barLen, E: j.E, len: len, peak: peak };
+    var meta = { job: j.id, bars: j.bars, barLen: j.barLen, S: j.E - j.bars * j.barLen, E: j.E, len: len, peak: peak,
+                 tailBeat: tailBeat, fileSec: len / sr };
     var trk = sourceTrack();
     var fname = safe(trk.name) + " " + stamp() + " " + j.bars + "bar.wav";
     var path = folder() + "/" + fname;
@@ -662,7 +680,9 @@ function destTrack(src) {
     var count = song.getcount("tracks");
     // The block of playback tracks (audio, input = No Input) directly to the right of this track
     // holds its loop layers. Tracks with a live input (your other instruments) end the block.
-    var layers = 0;
+    // New layer: an empty layer track that's already there is used first (leftmost), so Live
+    // doesn't have to make a track mid-take; a new one is made only when none is left.
+    var layers = 0, empty = null;
     for (var i = src.index + 1; i < count; i++) {
         var p = "live_set tracks " + i;
         var tr = new LiveAPI(p);
@@ -670,10 +690,23 @@ function destTrack(src) {
         layers++;
         if (mode === "free" && getNum(tr, "playing_slot_index") < 0 && getNum(tr, "fired_slot_index") < 0)
             return { path: p, index: i, name: getStr(tr, "name"), api: tr };
+        if (!empty && mode !== "free" && isEmptyLayer(tr, mode === "newfx")) empty = { path: p, index: i, name: getStr(tr, "name"), api: tr };
+    }
+    if (empty) {
+        try { if (getNum(empty.api, "current_monitoring_state") !== 1) empty.api.set("current_monitoring_state", 1); } catch (e) { }  // Auto: plays its clips
+        return empty;
     }
     var name = src.name + " L" + (layers + 1);
     if (mode === "newfx") return newFxLayer(src, name);
     return newLayer(src, name, src.index + layers + 1);
+}
+
+// A layer with no clips at all, of the right make: with plugins for "New layer + FX" and for MIDI
+// (a MIDI layer needs its instrument), without for a plain audio "New layer".
+function isEmptyLayer(t, withDevices) {
+    var n = t.getcount("clip_slots"), tp = t.unquotedpath || String(t.path).replace(/"/g, "");
+    for (var k = 0; k < n; k++) if (getNum(new LiveAPI(tp + " clip_slots " + k), "has_clip")) return false;
+    return (t.getcount("devices") > 0) === !!withDevices;
 }
 
 // a plain playback track at the end of this track's layer block, routed like it
@@ -790,6 +823,7 @@ function placeClip(path, markers, meta) {
     var L = meta.bars * meta.barLen;
     clip.set("warping", 1);
     var wmOk = setWarpMarkers(clip, markers);
+    fixTail(clip, markers, meta);
     clip.set("looping", 1);
     clip.set("loop_end", L);
     clip.set("loop_start", 0);
@@ -808,6 +842,24 @@ function placeClip(path, markers, meta) {
     }
     status("Captured " + meta.bars + " bar" + (meta.bars > 1 ? "s" : "") + " -> " + trk.name +
         " slot " + (slot.index + 1) + (wmOk ? "" : " (warp check!)") + launched);
+}
+
+// Live keeps a marker of its own at the end of the file (it can't be removed). Put it on the beat where
+// the file really ends, or the padding after the loop would be stretched.
+function fixTail(clip, markers, meta) {
+    try {
+        var last = markers[markers.length - 1];
+        var cur = readMarkers(clip) || [];
+        for (var i = 0; i < cur.length; i++) {
+            var m = cur[i];
+            if (m.beat_time <= last.beat + 1e-4) continue;
+            if (m.sample_time < meta.fileSec - 0.05) continue;      // not the end-of-file marker
+            var want = Math.max(meta.tailBeat, last.beat + 1 / 32);
+            if (Math.abs(m.beat_time - want) > 1e-4) clip.call("move_warp_marker", m.beat_time, want - m.beat_time);
+            break;
+        }
+        log("tail markers:", JSON.stringify(readMarkers(clip)));
+    } catch (e) { log("fixTail", e); }
 }
 
 function readMarkers(clip) {
@@ -1206,6 +1258,7 @@ function paint() {
     if (P.group === 0) badges.push("Link off"); else if (P.group === 2) badges.push("Link: Sel");
     if (P.hear === 1 && !IS_MIDI) badges.push("Monitor: interface");
     if (!P.launch) badges.push("No launch");
+    if (!P.pad) badges.push("No padding");
     if (P.latencyMs === 0 && !IS_MIDI) badges.push("Not calibrated");
     if (badges.length) {
         var bt = badges.join("  \u00b7  "); g.set_font_size(8.5);
@@ -1578,17 +1631,23 @@ function midiEvent(type, ch, a, b) {
 var EARLY = 0.125;   // notes played up to a 1/32 note early still belong to the bar they lead into
 
 // the notes of window [S, E) (musical beats, latency applied), relative to S
-function notesIn(S, E, latB) {
-    var out = [];
+// padB: padding in beats on each side. Notes there go into the clip outside its loop
+// (negative times before it, past the loop end after it), at their real lengths.
+function notesIn(S, E, latB, padB, nowM) {
+    var out = [], inWin = 0, lo = S - (padB || 0), hi = E + (padB || 0);
     for (var i = 0; i < NOTES.length; i++) {
         var n = NOTES[i];
         if (n.q < cutSeq) continue;
         var s = n.s - latB;
-        if (s < S - EARLY || s >= E - EARLY) continue;
-        var e = n.e === null ? E : Math.min(E, n.e - latB);
-        var st = Math.max(0, s - S);
+        if (s < lo - EARLY || s >= hi - EARLY) continue;
+        var win = s >= S - EARLY && s < E - EARLY;
+        if (win) inWin++;
+        var e = n.e === null ? Math.min(nowM, hi) : n.e - latB;
+        if (!padB && e > E) e = E;               // no padding: cut at the end line, as before
+        var st = (win && s < S) ? 0 : s - S;     // a hair early onto the first beat
         out.push({ pitch: n.p, start_time: st, duration: Math.max(1 / 64, e - S - st), velocity: n.v, mute: 0 });
     }
+    out.inWindow = inWin;
     return out;
 }
 
@@ -1604,8 +1663,8 @@ function doCaptureNotes(j) {
         status("Only ~" + Math.max(0, have) + " bars of notes so far (the device just loaded, or the song position jumped). Try fewer bars.");
         return;
     }
-    var notes = notesIn(S, j.E, latB);
-    if (!notes.length) { status(j.force ? "No notes in those bars" : "No notes here, skipped (linked capture)"); return; }
+    var notes = notesIn(S, j.E, latB, P.pad * j.barLen, raw - latB);   // notes from before a jump are already excluded
+    if (!notes.inWindow) { status(j.force ? "No notes in those bars" : "No notes here, skipped (linked capture)"); return; }
     VIEW.last = { S: S, E: j.E, t: Date.now(), bars: j.bars };
     placeNotes(notes, { job: j.id, bars: j.bars, barLen: j.barLen, S: S, E: j.E });
 }
@@ -1640,9 +1699,9 @@ function placeNotes(notes, meta) {
     clip.set("name", clipName);
     LAST = { job: meta.job, slotPath: slot.path, clipName: clipName, trackPath: trk.path, trackName: trk.name, created: !!trk.created };
     VIEW.flash = { kind: "captured", t: Date.now(), text: "Captured " + plural(meta.bars),
-                   sub: "\u2192 " + trk.name + "  \u00b7  " + notes.length + " note" + (notes.length === 1 ? "" : "s") + "  \u00b7  double-tap or Undo to take it back" };
+                   sub: "\u2192 " + trk.name + "  \u00b7  " + notes.inWindow + " note" + (notes.inWindow === 1 ? "" : "s") + "  \u00b7  double-tap or Undo to take it back" };
     var launched = P.launch ? launchInPhase(clip, meta) : "";
-    status("Captured " + plural(meta.bars) + " (" + notes.length + " notes) -> " + trk.name + " slot " + (slot.index + 1) + launched);
+    status("Captured " + plural(meta.bars) + " (" + notes.inWindow + " notes) -> " + trk.name + " slot " + (slot.index + 1) + launched);
 }
 
 // notes of a MIDI clip as [{pitch, start_time, ...}]
