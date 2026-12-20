@@ -46,7 +46,7 @@ var lastPress = 0;
 var handledJobs = {};
 var wmStyle = null; // which add_warp_marker calling style works (learned at runtime)
 
-var P = { bars: 4, endMode: 0, dest: 2, link: 1, launch: 1, latencyMs: 0, hear: 0, group: 1, snap: 1, pad: 1 };
+var P = { bars: 4, endMode: 0, dest: 2, link: 1, launch: 1, latencyMs: 0, hear: 0, group: 1, snap: 1, pad: 2 };
 
 var LOGFILE = DEFAULT_HOME + SUBFOLDER + "/.capture_audio_log.txt";
 var DEBUGLOG = false; // set true to append log lines to .capture_audio_log.txt in the capture folder
@@ -165,8 +165,9 @@ function enabled(v) { deviceOn = v ? 1 : 0; }
 // Snap: 0 off, 1 nearest (ties round up), 2 always up, 3 always down
 function snap(v) { P.snap = clampInt(v, 0, 3); }
 // Padding: extra bars kept in the clip on each side of the loop (outside its markers), so a window that
-// is a bit off can be fixed by dragging the loop. 0 = off, 1 = 1 bar, 2 = 2 bars.
-function pad(v) { P.pad = clampInt(v, 0, 2); }
+// is a bit off can be fixed by dragging the loop. Menu: Off / 1 / 2 / 4 / 8 bars (P.pad holds bars).
+var PAD_BARS = [0, 1, 2, 4, 8];
+function padding(v) { P.pad = PAD_BARS[clampInt(v, 0, PAD_BARS.length - 1)]; }   // (not "pad": that name is the date helper below)
 
 // Snap a bar count to a musical length (1, 2, 4, 8, 16) using the Snap mode.
 var SNAP_LENGTHS = [1, 2, 4, 8, 16];

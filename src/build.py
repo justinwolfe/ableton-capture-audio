@@ -342,11 +342,12 @@ toprepend(ts, "snap", 1300)
 label("Pad", (OX + 230, ROW[0] + 1, 30, 15), varname="ovPadL", hidden=1)
 PAD_INFO = ("Extra audio (or notes) kept in the clip on each side of the loop, outside its markers. If the window was "
             "a little off, drag the loop or start marker into the padding. The loop itself is exactly the bars captured. "
-            "Before: from the history. After: whatever has already been played past the end line when the clip is made.")
+            "Before: as many bars as the history holds, up to this. After: whatever has already been played past the end line "
+            "when the clip is made (all of it for a selection made with the transport stopped).")
 tpd = box(None, maxclass="live.menu", rect=(1600, 620, 70, 17), inl=1, outl=3, outtypes=["", "", "float"],
           fontsize=9.0, fontname=FONT, hidden=1, **ann("Padding", PAD_INFO), **pres((OX + 258, ROW[0], 82, 17)),
-          **param("Padding", "Pad", 2, enum=["Off", "1 bar", "2 bars"], initial=1, info=PAD_INFO))
-toprepend(tpd, "pad", 1600)
+          **param("Padding", "Pad", 2, enum=["Off", "1 bar", "2 bars", "4 bars", "8 bars"], initial=2, info=PAD_INFO))
+toprepend(tpd, "padding", 1600)
 label("Settings here rarely change. Badges in the display show any that differ from the defaults.",
       (OX + 230, ROW[0] + 26, 110, 60), size=8.5, varname="ovHelp", hidden=1)
 for bx in boxes[-1:]:
