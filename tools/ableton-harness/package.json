@@ -1,0 +1,20 @@
+{
+  "name": "ableton-harness",
+  "version": "1.0.0",
+  "description": "Local MCP harness that gives Claude full ableton-js access to Ableton Live, plus a library of reusable scripts.",
+  "type": "module",
+  "private": true,
+  "main": "server.mjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "run": "node bin/run.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "ableton-js": "^5.0.4",
+    "zod": "^4.0.0"
+  }
+}
