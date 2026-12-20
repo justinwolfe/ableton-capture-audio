@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-19 (Capture Notes)
+- New **Capture Notes** MIDI effect, built from the same script (`build.py --midi`). It logs incoming notes with their beat position (read from the same beat clock, accurate to one signal vector) and writes the last N bars into a new MIDI clip: notes cut on the bar lines, notes up to a 1/32 early pulled onto the first beat, sustain pedal folded into note lengths.
+- Same face, readout, gestures, Undo, Snap, End, Launch and Link as Capture Audio; Link works across both devices (one press captures audio and MIDI tracks at the same bar lines). Latency is shared only between devices of the same kind.
+- MIDI layers are copies of the track (same instrument and effects) with the capture device removed, No Input, disarmed. The source track stays armed and selected.
+- Calibrate (MIDI): records 2 bars natively with recording quantization off and compares note by note; validated at 0.34 ms with MIDI routed from another track.
+- Captures refuse windows older than the device's history or than the last jump in song position.
+- Shared: layer blocks are defined per kind of track (`isLayer`), so MIDI layers never mix with audio layers.
+
 ## 2026-12-19 (UI redesign)
 - New 460 px face modelled on Live's own devices: theme colours everywhere, Ableton Sans, 8 px grid, one accent colour (plus dashes and a pulse for "waiting").
 - Big readout on the display (state + one detail line) and a CAPTURE button whose text follows the state: CAPTURE 4 / WAIT · 3 / ✓ DONE / UNDONE / CAPTURE SEL.

@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
-"""Build 'Capture Audio.amxd' (Max for Live audio effect) from capture_audio.js."""
+"""Build the devices from capture_audio.js:
+    python3 build.py "Capture Audio.amxd"           Max for Live audio effect
+    python3 build.py --midi "Capture Notes.amxd"    Max for Live MIDI effect (same script, MIDI mode)"""
 import json, struct, sys, os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+MIDI = "--midi" in sys.argv
+ARGS = [a for a in sys.argv[1:] if a != "--midi"]
 code = open(os.path.join(HERE, "capture_audio.js")).read()
+if MIDI:
+    code = 'var MODE = "midi";\n' + code
 
 boxes, lines = [], []
 _n = [0]
@@ -50,19 +56,29 @@ def param(longname, shortname, ptype, enum=None, mmin=None, mmax=None, initial=N
 
 
 # ---------------------------------------------------------------- DSP
-pin = box("plugin~ 1 2", rect=(20, 20, 60, 22), inl=2, outl=2, outtypes=["signal", "signal"])
-pout = box("plugout~ 1 2", rect=(20, 400, 60, 22), inl=2, outl=2, outtypes=["signal", "signal"])
-gl = box("*~ 1.", rect=(20, 360, 40, 22), inl=2, outl=1, outtypes=["signal"])
-gr = box("*~ 1.", rect=(70, 360, 40, 22), inl=2, outl=1, outtypes=["signal"])
-wire(pin, 0, gl, 0)
-wire(pin, 1, gr, 0)
-wire(gl, 0, pout, 0)
-wire(gr, 0, pout, 1)
-gpk = box("pack f 30", rect=(20, 300, 60, 22), inl=2, outl=1)
-gln = box("line~", rect=(20, 330, 40, 22), inl=2, outl=2, outtypes=["signal", "bang"])
-wire(gpk, 0, gln, 0)
-wire(gln, 0, gl, 1)
-wire(gln, 0, gr, 1)
+if MIDI:
+    # MIDI effect: notes pass straight through; the ring only records the beat clock (audio channels silent)
+    mi = box("midiin", rect=(20, 20, 50, 22), inl=1, outl=1, outtypes=["int"])
+    mo = box("midiout", rect=(20, 400, 55, 22), inl=1, outl=0)
+    wire(mi, 0, mo, 0)
+    pmb = box("prepend mb", rect=(80, 50, 70, 22), inl=1, outl=1)
+    wire(mi, 0, pmb, 0)
+    zero = box("sig~ 0.", rect=(20, 250, 50, 22), inl=1, outl=1, outtypes=["signal"])
+    pin = None
+else:
+    pin = box("plugin~ 1 2", rect=(20, 20, 60, 22), inl=2, outl=2, outtypes=["signal", "signal"])
+    pout = box("plugout~ 1 2", rect=(20, 400, 60, 22), inl=2, outl=2, outtypes=["signal", "signal"])
+    gl = box("*~ 1.", rect=(20, 360, 40, 22), inl=2, outl=1, outtypes=["signal"])
+    gr = box("*~ 1.", rect=(70, 360, 40, 22), inl=2, outl=1, outtypes=["signal"])
+    wire(pin, 0, gl, 0)
+    wire(pin, 1, gr, 0)
+    wire(gl, 0, pout, 0)
+    wire(gr, 0, pout, 1)
+    gpk = box("pack f 30", rect=(20, 300, 60, 22), inl=2, outl=1)
+    gln = box("line~", rect=(20, 330, 40, 22), inl=2, outl=2, outtypes=["signal", "bang"])
+    wire(gpk, 0, gln, 0)
+    wire(gln, 0, gl, 1)
+    wire(gln, 0, gr, 1)
 
 pph = box("plugphasor~", rect=(200, 20, 80, 22), inl=1, outl=2, outtypes=["signal", ""])
 met = box("metro 10 @active 1", rect=(320, 20, 110, 22), inl=2, outl=1, outtypes=["bang"])
@@ -86,8 +102,12 @@ wire(md, 0, addp, 0)
 wire(pph, 0, addp, 1)
 
 rec = box("record~ ---capring 3 @loop 1", rect=(120, 280, 180, 22), inl=5, outl=1, outtypes=["signal"])
-wire(pin, 0, rec, 0)
-wire(pin, 1, rec, 1)
+if MIDI:
+    wire(zero, 0, rec, 0)
+    wire(zero, 0, rec, 1)
+else:
+    wire(pin, 0, rec, 0)
+    wire(pin, 1, rec, 1)
 wire(addp, 0, rec, 2)
 ring = box("buffer~ ---capring 2000 3", rect=(460, 300, 160, 22), inl=1, outl=2, outtypes=["float", "bang"])
 calb = box("buffer~ ---capcal 100 2", rect=(460, 360, 160, 22), inl=1, outl=2, outtypes=["float", "bang"])
@@ -116,7 +136,8 @@ wire(v8, 0, rt, 0)
 wire(rt, 1, ring, 0)
 wire(rt, 2, outb, 0)
 wire(rt, 3, rec, 0)
-wire(rt, 4, gpk, 0)
+if not MIDI:
+    wire(rt, 4, gpk, 0)
 wire(rt, 7, calb, 0)
 
 thisdev = box("live.thisdevice", rect=(500, 20, 90, 22), inl=1, outl=3, outtypes=["bang", "int", "int"])
@@ -133,6 +154,8 @@ wire(rdy, 0, v8, 0)
 pen = box("prepend enabled", rect=(600, 140, 100, 22), inl=1, outl=1)
 wire(thisdev, 1, pen, 0)
 wire(pen, 0, v8, 0)
+if MIDI:
+    wire(pmb, 0, v8, 0)
 rbus = box("r capaudio_bus", rect=(700, 20, 100, 22), inl=0, outl=1)
 wire(rbus, 0, v8, 0)
 
@@ -216,10 +239,15 @@ toprepend(te, "endmode", 700)
 TO_INFO = ("Where the clip goes. New layer: a new playback track every time, routed like this one. Free layer: reuse "
            "an idle layer track. New layer + FX: a copy of this track with its plugins (put Capture Audio first to "
            "capture dry). This track: the input track itself.")
+DEST_ENUM = ["\u2192 This track", "\u2192 Free layer", "\u2192 New layer", "\u2192 New + FX"]
+if MIDI:
+    TO_INFO = ("Where the clip goes. New layer: a copy of this track (same instrument and effects) that plays the clip; "
+               "input set to No Input. Free layer: reuse an idle layer. This track: the clip goes on this track, so it "
+               "plays through the same instrument while you keep playing (and its notes are heard by this device too).")
+    DEST_ENUM = ["\u2192 This track", "\u2192 Free layer", "\u2192 New layer"]
 dm = box(None, maxclass="live.menu", rect=(840, 620, 88, 17), inl=1, outl=3, outtypes=["", "", "float"],
          fontsize=9.0, fontname=FONT, **ann("Destination", TO_INFO), **pres((8, 120, 88, 17)),
-         **param("Destination", "Dest", 2, enum=["\u2192 This track", "\u2192 Free layer", "\u2192 New layer", "\u2192 New + FX"],
-                 initial=2, info=TO_INFO))
+         **param("Destination", "Dest", 2, enum=DEST_ENUM, initial=2, info=TO_INFO))
 toprepend(dm, "dest", 840)
 
 UNDO_INFO = "Undo the last capture (removes its clip, or the layer track it created). While waiting: cancel. Same as double-tapping CAPTURE."
@@ -230,7 +258,7 @@ tu = box(None, maxclass="live.text", rect=(1460, 620, 60, 17), inl=1, outl=2, ou
 toprepend(tu, "undo", 1460)
 
 # Setup toggle (opens the overlay; not a stored parameter)
-SETUP_INFO = "Show the setup page: latency and Calibrate, monitoring, Link, Launch, Snap."
+SETUP_INFO = "Show the setup page: latency and Calibrate, Link, Launch, Snap" + ("." if MIDI else ", monitoring.")
 tsu = box(None, maxclass="live.text", rect=(1540, 620, 50, 17), inl=1, outl=2, outtypes=["", ""],
           mode=1, text="Setup", texton="Done", fontsize=9.0, fontname=FONT,
           **ann("Setup", SETUP_INFO), **pres((54, 143, 42, 18)),
@@ -252,53 +280,62 @@ label("Setup", (OX + 8, OY + 6, 120, 16), size=11.0, varname="ovTitle", hidden=1
 label("Latency", (OX + 8, OY + 28, 70, 15), varname="ovLatL", hidden=1)
 LAT_INFO = ("Audio interface round-trip latency in ms. Press Calibrate to measure it (make some sound for ~10 s). "
             "Plugins placed before this device are compensated automatically.")
+if MIDI:
+    LAT_INFO = ("How late your notes reach this device compared with where you meant them (you play to what you hear, "
+                "which is delayed by the audio output). Press Calibrate to measure it against Live's own MIDI recording.")
 nl = box(None, maxclass="live.numbox", rect=(960, 620, 60, 17), inl=1, outl=2, outtypes=["", "float"],
          fontsize=9.0, fontname=FONT, hidden=1, **ann("Latency", LAT_INFO), **pres((OX + 82, OY + 27, 60, 17)),
-         **param("Latency", "Latency", 0, mmin=-200.0, mmax=500.0, initial=56.75, unitstyle=9, info=LAT_INFO))
+         **param("Latency", "Latency", 0, mmin=-200.0, mmax=500.0, initial=0.0 if MIDI else 56.75, unitstyle=9, info=LAT_INFO))
 boxes[-1]["box"]["saved_attribute_attributes"]["valueof"]["parameter_units"] = "%.2f ms"
 toprepend(nl, "latency", 960)
 wire(rt, 8, nl, 0)
 CAL_INFO = ("Measure this input's latency: Live records 2 bars natively and the device lines them up with what it heard. "
             "Make some sound while it runs. Sets Latency here and on linked devices; everything is put back afterwards.")
+if MIDI:
+    CAL_INFO = ("Measure note timing: Live records 2 bars of your playing (unquantized) and the device compares each note "
+                "with when it heard it. Play some notes in time while it runs. Sets Latency here and on linked "
+                "Capture Notes devices; everything is put back afterwards.")
 tc = box(None, maxclass="live.text", rect=(1380, 620, 70, 17), inl=1, outl=2, outtypes=["", ""],
          mode=0, text="Calibrate", texton="Calibrate", fontsize=9.0, fontname=FONT, hidden=1,
          **ann("Calibrate", CAL_INFO), **pres((OX + 146, OY + 27, 70, 17)),
          **param("Calibrate", "Calib", 2, enum=["off", "on"], info=CAL_INFO))
 toprepend(tc, "calibrate", 1380)
 
-label("Monitor via", (OX + 8, OY + 52, 70, 15), varname="ovMonL", hidden=1)
-MON_INFO = ("Live: you hear this track through Live. Interface: you monitor on your audio interface, so this device "
-            "passes silence (it still captures). The track is kept on monitor In either way.")
-hv = box(None, maxclass="live.tab", rect=(1200, 620, 134, 17), inl=1, outl=3, outtypes=["", "", "float"],
-         num_lines_patching=1, num_lines_presentation=1, fontsize=9.0, fontname=FONT, livemode=1, hidden=1,
-         **ann("Monitor via", MON_INFO), **pres((OX + 82, OY + 51, 134, 17)),
-         **param("Monitor", "Monitor", 2, enum=["Live", "Interface"], initial=0, unitstyle=9, info=MON_INFO))
-toprepend(hv, "hear", 1200)
+ROW = [OY + 27, OY + 51, OY + 75, OY + 99] if not MIDI else [OY + 27, None, OY + 51, OY + 75]
+if not MIDI:
+  label("Monitor via", (OX + 8, OY + 52, 70, 15), varname="ovMonL", hidden=1)
+  MON_INFO = ("Live: you hear this track through Live. Interface: you monitor on your audio interface, so this device "
+              "passes silence (it still captures). The track is kept on monitor In either way.")
+  hv = box(None, maxclass="live.tab", rect=(1200, 620, 134, 17), inl=1, outl=3, outtypes=["", "", "float"],
+           num_lines_patching=1, num_lines_presentation=1, fontsize=9.0, fontname=FONT, livemode=1, hidden=1,
+           **ann("Monitor via", MON_INFO), **pres((OX + 82, OY + 51, 134, 17)),
+           **param("Monitor", "Monitor", 2, enum=["Live", "Interface"], initial=0, unitstyle=9, info=MON_INFO))
+  toprepend(hv, "hear", 1200)
 
-label("Link", (OX + 8, OY + 76, 70, 15), varname="ovLinkL", hidden=1)
+label("Link", (OX + 8, ROW[2] + 1, 70, 15), varname="ovLinkL", hidden=1)
 LINK_INFO = ("Off: only this device, only its own buttons. All: a press on any linked device captures every linked track "
              "(silent ones skipped). Sel: only the selected track (or the input that owns a selected layer). "
              "All/Sel is shared by every linked device.")
 tk = box(None, maxclass="live.tab", rect=(1120, 620, 134, 17), inl=1, outl=3, outtypes=["", "", "float"],
          num_lines_patching=1, num_lines_presentation=1, fontsize=9.0, fontname=FONT, livemode=1, hidden=1,
-         **ann("Link", LINK_INFO), **pres((OX + 82, OY + 75, 134, 17)),
+         **ann("Link", LINK_INFO), **pres((OX + 82, ROW[2], 134, 17)),
          **param("Link mode", "Link", 2, enum=["Off", "All", "Sel"], initial=1, unitstyle=9, info=LINK_INFO))
 toprepend(tk, "link", 1120)
 wire(rt, 6, tk, 0)
 
-label("Launch", (OX + 8, OY + 100, 70, 15), varname="ovLaunchL", hidden=1)
+label("Launch", (OX + 8, ROW[3] + 1, 70, 15), varname="ovLaunchL", hidden=1)
 LAUNCH_INFO = "Launch the new clip right away, entering at the right bar of the phrase."
 tl = box(None, maxclass="live.text", rect=(1040, 620, 48, 17), inl=1, outl=2, outtypes=["", ""],
          mode=1, text="Off", texton="On", fontsize=9.0, fontname=FONT, hidden=1,
-         **ann("Launch", LAUNCH_INFO), **pres((OX + 82, OY + 99, 40, 17)),
+         **ann("Launch", LAUNCH_INFO), **pres((OX + 82, ROW[3], 40, 17)),
          **param("Launch", "Launch", 2, enum=["off", "on"], initial=1, info=LAUNCH_INFO))
 toprepend(tl, "launch", 1040)
 
-label("Snap", (OX + 132, OY + 100, 34, 15), varname="ovSnapL", hidden=1)
+label("Snap", (OX + 132, ROW[3] + 1, 34, 15), varname="ovSnapL", hidden=1)
 SNAP_INFO = ("When you click or drag bars in the timeline, round to a musical length (1, 2, 4, 8 or 16 bars): "
              "nearest (ties round up), always up, always down, or off.")
 ts = box(None, maxclass="live.menu", rect=(1300, 620, 84, 17), inl=1, outl=3, outtypes=["", "", "float"],
-         fontsize=9.0, fontname=FONT, hidden=1, **ann("Snap", SNAP_INFO), **pres((OX + 164, OY + 99, 84, 17)),
+         fontsize=9.0, fontname=FONT, hidden=1, **ann("Snap", SNAP_INFO), **pres((OX + 164, ROW[3], 84, 17)),
          **param("Snap", "Snap", 2, enum=["Off", "Nearest", "Up", "Down"], initial=1, info=SNAP_INFO))
 toprepend(ts, "snap", 1300)
 
@@ -310,6 +347,8 @@ for bx in boxes[-1:]:
 # Push banks (8 per bank)
 BANKS = {"0": {"index": 0, "name": "Capture", "parameters": ["Capture", "Capture 1", "Capture 2", "Capture 4", "Capture 8", "Capture 16", "End", "Destination"]},
          "1": {"index": 1, "name": "Setup", "parameters": ["Undo Capture", "Latency", "Calibrate", "Monitor", "Link mode", "Launch", "Snap", "Bars"]}}
+if MIDI:
+    BANKS["1"]["parameters"] = ["Undo Capture", "Latency", "Calibrate", "Link mode", "Launch", "Snap", "Bars", "-"]
 
 patcher = {
     "patcher": {
@@ -330,7 +369,7 @@ patcher = {
         "statusbarvisible": 2,
         "toolbarvisible": 1,
         "devicewidth": 460.0,
-        "description": "Retroactively capture the last N bars of audio, grid-aligned, into a clip",
+        "description": "Retroactively capture the last N bars of " + ("MIDI notes" if MIDI else "audio") + ", grid-aligned, into a clip",
         "digest": "",
         "tags": "",
         "style": "",
@@ -349,7 +388,7 @@ patcher = {
         "project": {"version": 1, "creationdate": 3590052493, "modificationdate": 3590052493,
                     "viewrect": [0.0, 0.0, 300.0, 500.0], "autoorganize": 1, "hideprojectwindow": 1,
                     "showdependencies": 1, "autolocalize": 0, "contents": {"patchers": {}},
-                    "layout": {}, "searchpath": {}, "detailsvisible": 0, "amxdtype": 1633771873,
+                    "layout": {}, "searchpath": {}, "detailsvisible": 0, "amxdtype": 1835887981 if MIDI else 1633771873,
                     "readonly": 0, "devpathtype": 0, "devpath": ".", "sortmode": 0, "viewmode": 0,
                     "includepackages": 0},
         "autosave": 0,
@@ -357,8 +396,8 @@ patcher = {
 }
 
 js = json.dumps(patcher, indent="\t").encode("utf-8") + b"\n\x00"
-out = b"ampf" + struct.pack("<I", 4) + b"aaaa" + b"meta" + struct.pack("<I", 4) + struct.pack("<I", 0) \
+out = b"ampf" + struct.pack("<I", 4) + (b"mmmm" if MIDI else b"aaaa") + b"meta" + struct.pack("<I", 4) + struct.pack("<I", 0) \
     + b"ptch" + struct.pack("<I", len(js)) + js
-dst = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "Capture Audio.amxd")
+dst = ARGS[0] if ARGS else os.path.join(HERE, "Capture Notes.amxd" if MIDI else "Capture Audio.amxd")
 open(dst, "wb").write(out)
 print("wrote", dst, len(out), "bytes,", len(boxes), "boxes,", len(lines), "lines")

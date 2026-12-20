@@ -11,6 +11,8 @@ Capture Audio is a Max for Live audio effect for Ableton Live 12 that does for a
 - **Monitor via Live or Interface:** it captures whether or not the track is armed, and can stay silent when you use direct monitoring.
 - **Latency compensation:** your interface's round trip, measured with **one-click Calibrate** on each computer, plus any plugins before the device, which it reads from Live automatically.
 
+**Capture Notes** is the same device for MIDI tracks: a MIDI effect that keeps a log of the notes you play, each stamped with its exact beat position, and turns the last N bars into a MIDI clip cut on the bar lines, with the same display, buttons, gestures, Link, Snap and layers. With Link on, one footswitch captures your audio tracks and your MIDI tracks at the same bar lines.
+
 ## Setting it up
 New computer: **[docs/SETUP.md](docs/SETUP.md)**. In short:
 ```
@@ -21,9 +23,10 @@ Then add the device to your input tracks and press **Calibrate** once (step 4).
 ## Repo layout
 | Path | What |
 |---|---|
-| `device/Capture Audio.amxd` | The built device, which `install.sh` copies into your User Library |
+| `device/Capture Audio.amxd` | The audio device, which `install.sh` copies into your User Library |
+| `device/Capture Notes.amxd` | The MIDI device (built from the same script with `--midi`) |
 | `src/capture_audio.js` | All of the logic and the display (runs in a `v8ui` inside the device) |
-| `src/build.py` | Builds the `.amxd` from scratch: the patch layout, controls and parameters, with the JS embedded |
+| `src/build.py` | Builds either `.amxd` from scratch: the patch layout, controls and parameters, with the JS embedded (`--midi` for Capture Notes) |
 | `install.sh` | Installs the device and creates the captures folder. Optional: `--template`, `--scripts` |
 | `templates/Capture Layers (dev computer).als` | The dev computer's default set with the device set up (for reference) |
 | `tools/measure_latency.py` | Manual fallback for Calibrate: works out the Latency value from a native recording and a capture |
@@ -36,6 +39,7 @@ Then add the device to your input tracks and press **Calibrate** once (step 4).
 ```
 # edit src/capture_audio.js or src/build.py, then:
 python3 src/build.py "device/Capture Audio.amxd"
+python3 src/build.py --midi "device/Capture Notes.amxd"
 ./install.sh
 # reload the device in Live, test, commit
 ```

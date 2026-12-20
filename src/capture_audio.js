@@ -11,14 +11,22 @@
 // the bar lines we want, copy the audio between them into a second buffer~,
 // write a WAV, drop it into a clip slot, and pin warp markers on every bar line.
 
+// The same script also runs Capture Notes (a MIDI effect): build.py puts `var MODE = "midi";` above
+// this file. In MIDI mode the ring buffer only keeps the beat clock, incoming notes are logged with their
+// beat position, and a capture writes those notes into a new MIDI clip. Everything else is shared.
+var MODE = (typeof MODE !== "undefined" && MODE === "midi") ? "midi" : "audio";
+var IS_MIDI = MODE === "midi";
+var KIND = IS_MIDI ? "Capture Notes" : "Capture Audio";
+var CAP_DEVICE_RE = /^Capture (Audio|Notes)/;
+
 autowatch = 0;
 inlets = 1;
 outlets = 2; // 0: control messages (routed in the patch), 1: bang -> snapshot~ (write head)
 
-var RING_SECONDS = 150;
+var RING_SECONDS = IS_MIDI ? 8 : 150;   // MIDI: the ring only provides the beat clock
 var BAR_CHOICES = [1, 2, 4, 8, 16];
 var END_NAMES = ["auto", "last", "next"];
-var DEST_NAMES = ["this", "free", "new", "newfx"];
+var DEST_NAMES = IS_MIDI ? ["this", "free", "newfx"] : ["this", "free", "new", "newfx"];   // a MIDI layer is a copy of the track (it needs the instrument)
 var BUS = "capaudio_bus";
 var MOD = 64;
 var DEFAULT_HOME = "/Users/justinwolfe";
@@ -43,7 +51,7 @@ var P = { bars: 4, endMode: 0, dest: 2, link: 1, launch: 1, latencyMs: 0, hear: 
 var LOGFILE = DEFAULT_HOME + SUBFOLDER + "/.capture_audio_log.txt";
 var DEBUGLOG = false; // set true to append log lines to .capture_audio_log.txt in the capture folder
 function log() {
-    var line = "[Capture Audio] " + Array.prototype.slice.call(arguments).join(" ");
+    var line = "[" + KIND + "] " + Array.prototype.slice.call(arguments).join(" ");
     post(line + "\n");
     if (!DEBUGLOG) return;
     try {
@@ -103,12 +111,14 @@ function ready() {
     ensureNames();
     keepListening();
     status("Ready. Play, then hit CAPTURE or a length.");
+    if (IS_MIDI) noteEpoch();
     startView();
 }
 
 // The device can only capture what reaches it, so keep this (input) track monitoring "In".
 // What you actually hear is decided by the Monitor via switch (hear), not by Live's monitor setting.
 function keepListening() {
+    if (IS_MIDI) return;
     try {
         var src = sourceTrack();
         if (!src.api || src.index < 0) return;
@@ -132,7 +142,7 @@ function quick(nb, v) {
     pressed(1, nb);
 }
 function endmode(i) { P.endMode = clampInt(i, 0, 2); }
-function dest(i) { P.dest = clampInt(i, 0, 3); }
+function dest(i) { P.dest = clampInt(i, 0, DEST_NAMES.length - 1); }
 function hear(i) {
     P.hear = clampInt(i, 0, 1);
     outlet(0, "gain", P.hear === 0 ? 1 : 0);
@@ -140,8 +150,8 @@ function hear(i) {
 function launch(v) { P.launch = v ? 1 : 0; }
 
 // Setup overlay: rarely-changed settings live behind the Setup button (like LFO's overlay)
-var OVERLAY = ["ovPanel", "ovTitle", "ovLatL", "Latency", "Calibrate", "ovMonL", "Monitor", "ovLinkL", "Link mode",
-               "ovLaunchL", "Launch", "ovSnapL", "Snap", "ovHelp"];
+var OVERLAY = ["ovPanel", "ovTitle", "ovLatL", "Latency", "Calibrate", "ovLinkL", "Link mode",
+               "ovLaunchL", "Launch", "ovSnapL", "Snap", "ovHelp"].concat(IS_MIDI ? [] : ["ovMonL", "Monitor"]);
 var setupOpen = 0;
 function setup(v) {
     setupOpen = v ? 1 : 0;
@@ -198,7 +208,7 @@ function selectedIsMine() {
     if (si < src.index) return false;
     for (var i = src.index + 1; i <= si; i++) {
         var t = new LiveAPI("live_set tracks " + i);
-        if (!isAudioTrack(t) || !hasNoInput(t)) return false;
+        if (!isLayer(t)) return false;
     }
     return true;
 }
@@ -212,8 +222,8 @@ function selectedHasDevice() {
     for (var i = +m[1]; i >= 0; i--) {
         var t = new LiveAPI("live_set tracks " + i);
         var n = t.getcount("devices");
-        for (var k = 0; k < n; k++) if (/^Capture Audio/.test(getStr(new LiveAPI("live_set tracks " + i + " devices " + k), "name"))) return true;
-        if (!isAudioTrack(t) || !hasNoInput(t)) return false;  // walked past the layer block
+        for (var k = 0; k < n; k++) if (CAP_DEVICE_RE.test(getStr(new LiveAPI("live_set tracks " + i + " devices " + k), "name"))) return true;
+        if (!hasNoInput(t)) return false;  // walked past the layer block
     }
     return false;
 }
@@ -429,7 +439,7 @@ function trigger(nbOverride, eOverride) {
     handledJobs[job.id] = 1;
     if (P.group > 0) messnamed(BUS, "job", job.origin, job.id, job.E, job.bars, job.barLen, P.group);
     if (P.group === 2 && !selectedIsMine()) {
-        status(selectedHasDevice() ? "Sent to the selected track" : "Selected track has no Capture Audio (Link: Sel)");
+        status(selectedHasDevice() ? "Sent to the selected track" : "Selected track has no capture device (Link: Sel)");
         return;
     }
     schedule(job);
@@ -519,6 +529,7 @@ function walkTargets(info, n, targets) {
 }
 
 function doCaptureInner(j) {
+    if (IS_MIDI) { doCaptureNotes(j); return; }
     var info = timing();
     var n = newest(info);
     if (!n) { status("No audio yet"); return; }
@@ -618,7 +629,8 @@ function chainLatencySamples() {
 var chainCache = { t: 0, v: 0 };
 function latencyBeats(info, cached) {
     var autoSamps = 0;
-    if (cached && Date.now() - chainCache.t < 2000) autoSamps = chainCache.v;
+    if (IS_MIDI) autoSamps = 0;
+    else if (cached && Date.now() - chainCache.t < 2000) autoSamps = chainCache.v;
     else { try { autoSamps = chainLatencySamples(); } catch (e) { } chainCache = { t: Date.now(), v: autoSamps }; }
     return (P.latencyMs / 1000 + autoSamps / sr) * info.tempo / 60;
 }
@@ -636,6 +648,12 @@ function sourceTrack() {
 function isAudioTrack(t) {
     return getNum(t, "has_audio_input") === 1 && getNum(t, "has_midi_input") === 0 && getNum(t, "is_foldable") === 0;
 }
+function isMidiTrack(t) {
+    return getNum(t, "has_midi_input") === 1 && getNum(t, "is_foldable") === 0;
+}
+function isMyKind(t) { return IS_MIDI ? isMidiTrack(t) : isAudioTrack(t); }
+// a playback layer of this device's input: same kind of track, input set to No Input
+function isLayer(t) { return isMyKind(t) && hasNoInput(t); }
 
 function destTrack(src) {
     var mode = DEST_NAMES[P.dest];
@@ -648,7 +666,7 @@ function destTrack(src) {
     for (var i = src.index + 1; i < count; i++) {
         var p = "live_set tracks " + i;
         var tr = new LiveAPI(p);
-        if (!isAudioTrack(tr) || !hasNoInput(tr)) break;
+        if (!isLayer(tr)) break;
         layers++;
         if (mode === "free" && getNum(tr, "playing_slot_index") < 0 && getNum(tr, "fired_slot_index") < 0)
             return { path: p, index: i, name: getStr(tr, "name"), api: tr };
@@ -684,7 +702,7 @@ function newFxLayer(src, name) {
     var n = t.getcount("devices");
     for (var i = n - 1; i >= 0; i--) {
         var d = new LiveAPI(p + " devices " + i);
-        if (/^Capture Audio/.test(getStr(d, "name"))) t.call("delete_device", i);
+        if (CAP_DEVICE_RE.test(getStr(d, "name"))) t.call("delete_device", i);
     }
     var ns = t.getcount("clip_slots");
     for (var k = 0; k < ns; k++) {
@@ -987,6 +1005,20 @@ function updatePeaks() {
     var num = getNum(viewSong, "signature_numerator") || 4, den = getNum(viewSong, "signature_denominator") || 4;
     if (info.playing && !VIEW.playing && VIEW.sel) VIEW.sel = null;   // a selection is for stopped/paused review
     VIEW.bl = num * 4 / den; VIEW.tempo = info.tempo; VIEW.playing = info.playing;
+    VIEW.cst = info.cst; VIEW.cstT = Date.now();
+    if (IS_MIDI) {
+        var raw = rawNow();
+        if (raw === null) { VIEW.ok = false; return; }
+        watchJumps(raw, info.playing);
+        VIEW.now = raw - latencyBeats(info, true);
+        VIEW.E = predictEnd(VIEW.now, VIEW.bl, info.playing);
+        if (Date.now() - (VIEW.selT || 0) > 300) {
+            VIEW.selT = Date.now();
+            try { VIEW.selMine = P.group === 2 ? selectedIsMine() : true; } catch (e) { VIEW.selMine = true; }
+        }
+        VIEW.ok = true;
+        return;
+    }
     var h = readHead();
     if (h === null) { VIEW.ok = false; return; }
     var F = frames();
@@ -1041,7 +1073,7 @@ var capText = "";
 
 function plural(n) { return n + " bar" + (n === 1 ? "" : "s"); }
 function barNo(beat, bl) { return Math.round(beat / bl) + 1; }
-function destName() { return ["this track", "free layer", "new layer", "new layer + FX"][P.dest] || "new layer"; }
+function destName() { return (IS_MIDI ? ["this track", "free layer", "new layer"] : ["this track", "free layer", "new layer", "new layer + FX"])[P.dest] || "new layer"; }
 
 // what the device is doing, in one place (drives the readout and the CAPTURE button text)
 function barRange(S, E, bl, cap) {
@@ -1127,9 +1159,10 @@ function paint() {
         }
     }
 
+    if (IS_MIDI) drawNotes(g, C, X, left, right, top, bot, regS, regE, st);
     // waveform: brighter inside the region
     var colW = Math.max(1, ppb / 16);
-    var k0 = Math.floor(left * 16), k1 = Math.floor(Math.min(VIEW.now, right) * 16);
+    var k0 = Math.floor(left * 16), k1 = IS_MIDI ? k0 - 1 : Math.floor(Math.min(VIEW.now, right) * 16);   // MIDI draws notes instead
     for (var k = k0; k <= k1; k++) {
         var slot = mod(k, NB);
         if (peakKey[slot] !== k) continue;
@@ -1171,9 +1204,9 @@ function paint() {
     // badges for settings that change what a capture does (only when not default)
     var badges = [];
     if (P.group === 0) badges.push("Link off"); else if (P.group === 2) badges.push("Link: Sel");
-    if (P.hear === 1) badges.push("Monitor: interface");
+    if (P.hear === 1 && !IS_MIDI) badges.push("Monitor: interface");
     if (!P.launch) badges.push("No launch");
-    if (P.latencyMs === 0) badges.push("Not calibrated");
+    if (P.latencyMs === 0 && !IS_MIDI) badges.push("Not calibrated");
     if (badges.length) {
         var bt = badges.join("  \u00b7  "); g.set_font_size(8.5);
         var bw = g.text_measure(bt)[0];
@@ -1278,7 +1311,7 @@ function calibrate(v) {
     if (calBusy) { status("Calibration already running"); return; }
     if (!deviceReady || !sr || !RING) { status("Not ready (is Live's audio engine on?)"); return; }
     var src = sourceTrack();
-    if (!src.api || src.index < 0 || !isAudioTrack(src.api) || hasNoInput(src.api)) { status("Calibrate needs an audio track with a live input"); return; }
+    if (!src.api || src.index < 0 || !isMyKind(src.api) || hasNoInput(src.api)) { status(IS_MIDI ? "Calibrate needs a MIDI track with a live input" : "Calibrate needs an audio track with a live input"); return; }
     var m = /devices (\d+)$/.exec(new LiveAPI("this_device").unquotedpath || "");
     var myIdx = m ? +m[1] : 0;
     var song = new LiveAPI("live_set");
@@ -1287,10 +1320,11 @@ function calibrate(v) {
         wasPlaying: getNum(song, "is_playing") === 1,
         wasArmed: getNum(src.api, "arm") === 1,
         quant: getNum(song, "clip_trigger_quantization"),
+        midiQuant: IS_MIDI ? getNum(song, "midi_recording_quantization") : 0,
         devs: [], slot: null, R0: null, t0: Date.now()
     };
     calBusy = true;
-    status("Calibrating: make some sound for a few seconds (tap the mic, mute-strum)...");
+    status(IS_MIDI ? "Calibrating: play some notes in time with the click for a few seconds..." : "Calibrating: make some sound for a few seconds (tap the mic, mute-strum)...");
     try {
         // plugins before this device off, so the device hears the same raw input Live records
         for (var i = 0; i < myIdx; i++) {
@@ -1300,6 +1334,7 @@ function calibrate(v) {
             if (on) pp.set("value", 0);
         }
         if (st.quant === 0) song.set("clip_trigger_quantization", 4);   // recordings must start on a bar line
+        if (IS_MIDI && st.midiQuant !== 0) song.set("midi_recording_quantization", 0);   // compare against unquantized notes
         if (!st.wasArmed) src.api.set("arm", 1);
         if (!st.wasPlaying) song.call("start_playing");
         var slot = pickSlot(src);
@@ -1332,6 +1367,7 @@ function calWaitEnd(st) {
         var clip = new LiveAPI(st.slotPath + " clip");
         try { clip.call("stop"); } catch (e) { }
         st.recBeats = getNum(clip, "length");
+        if (IS_MIDI) { st.recNotes = clipNotes(clip, st.recBeats); calMeasureNotes(st); return; }
         st.path = getStr(clip, "file_path").replace(/^file_path\s*/, "");
         later(400, function () { calLoad(st, 0); });
         return;
@@ -1377,7 +1413,7 @@ function calMeasure(st) {
         }
         P.latencyMs = ms;
         outlet(0, "latparam", ms);
-        if (P.group > 0) messnamed(BUS, "setlatency", uid, ms);
+        if (P.group > 0) messnamed(BUS, "setlatency", uid, ms, MODE);
         calFinish(st, "Calibrated: Latency " + ms.toFixed(2) + " ms (match " + r.quality.toFixed(2) + ")" + (P.group > 0 ? ", applied to linked devices" : ""));
     } catch (e) { calFinish(st, "Calibration failed: " + e); }
 }
@@ -1388,6 +1424,7 @@ function calFinish(st, msg) {
     try { if (st.slot && getNum(st.slot, "has_clip") === 1) st.slot.call("delete_clip"); } catch (e) { }   // the slot was empty before we recorded into it
     for (var i = 0; i < (st.devs || []).length; i++) { try { if (st.devs[i].on) st.devs[i].p.set("value", 1); } catch (e) { } }
     try { if (st.quant === 0) st.song.set("clip_trigger_quantization", 0); } catch (e) { }
+    try { if (IS_MIDI && st.midiQuant !== 0) st.song.set("midi_recording_quantization", st.midiQuant); } catch (e) { }
     try { if (!st.wasArmed) st.src.api.set("arm", 0); } catch (e) { }
     try { if (!st.wasPlaying) st.song.call("stop_playing"); } catch (e) { }
     calBusy = false;
@@ -1395,8 +1432,9 @@ function calFinish(st, msg) {
 }
 
 // another linked device calibrated: same interface, same number
-function setlatency(origin, ms) {
+function setlatency(origin, ms, kind) {
     if (origin === uid || P.group === 0) return;
+    if ((kind || "audio") !== MODE) return;     // MIDI and audio latencies are different numbers
     P.latencyMs = +ms;
     outlet(0, "latparam", +ms);
 }
@@ -1449,4 +1487,227 @@ function fft(re, im, inverse) {
         }
     }
     if (inverse) for (i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
+}
+
+// ================================================================ Capture Notes (MIDI mode)
+// Every incoming MIDI message is stamped with the beat position of the newest sample in the ring (read
+// through snapshot~ at that moment, so it is accurate to one signal vector). Notes are kept as
+// { s: start beat, e: end beat or null while held, p: pitch, v: velocity, q: sequence number }. Beat
+// positions are raw (as the device heard them); Latency is subtracted when drawing and capturing, so
+// recalibrating also corrects notes already played. The sustain pedal is folded into note lengths.
+// When the song position jumps (stop and restart elsewhere, a loop brace, relocating), notes from
+// before the jump are dropped from captures, because their beat positions belong to an earlier pass.
+
+var NOTES = [];               // in arrival order
+var ACTIVE = {};              // "ch:pitch" -> [notes held]
+var SUSTAIN = {};             // ch -> true while the pedal is down
+var SUSTAINED = {};           // ch -> [notes released while the pedal was down]
+var noteSeq = 0, cutSeq = 0, epochRaw = null;
+var MAX_NOTES = 20000;
+var mbuf = [], mstat = 0;
+var lastRaw = null, lastRawT = 0;
+
+function cstGuess() {
+    if (VIEW.cstT) return VIEW.cst + (VIEW.playing ? (Date.now() - VIEW.cstT) * VIEW.tempo / 60000 : 0);
+    return getNum(new LiveAPI("live_set"), "current_song_time");
+}
+// raw beat position now (newest sample in the ring), or null
+function rawNow() {
+    if (!RING || !sr) return null;
+    var h = readHead();
+    if (h === null) return null;
+    var v = arr(RING.peek(3, mod(h - 1, frames()), 1))[0];
+    return unwrap(v, cstGuess());
+}
+// a new pass over the song: earlier notes can't be captured any more
+function noteEpoch(raw) {
+    cutSeq = noteSeq;
+    epochRaw = raw === undefined ? rawNow() : raw;
+}
+// called from the display task: watch for jumps in song position
+function watchJumps(raw, playing) {
+    if (raw === null) return;
+    if (epochRaw === null) epochRaw = raw;        // history starts when the clock first runs
+    if (lastRaw !== null) {
+        var dt = (Date.now() - lastRawT) / 1000, expect = playing ? dt * VIEW.tempo / 60 : 0;
+        if (raw < lastRaw - 0.25 || raw > lastRaw + expect + 1) noteEpoch(raw);
+    }
+    lastRaw = raw; lastRawT = Date.now();
+}
+
+// raw MIDI bytes from midiin
+function mb(b) {
+    b = +b;
+    if (b >= 0xF8) return;                         // realtime: ignore
+    if (b >= 0x80) { mstat = b; mbuf = []; if (b >= 0xF0) mstat = 0; return; }
+    if (!mstat) return;
+    mbuf.push(b);
+    var type = mstat & 0xF0, need = (type === 0xC0 || type === 0xD0) ? 1 : 2;
+    if (mbuf.length < need) return;
+    var d = mbuf; mbuf = [];                       // running status: keep mstat
+    midiEvent(type, mstat & 0x0F, d[0], d[1]);
+}
+
+function midiEvent(type, ch, a, b) {
+    if (type !== 0x90 && type !== 0x80 && !(type === 0xB0 && a === 64)) return;
+    var t = rawNow();
+    if (t === null) return;
+    if (type === 0x90 && b > 0) {
+        var n = { s: t, e: null, p: a, v: b, q: noteSeq++ };
+        NOTES.push(n);
+        var k = ch + ":" + a;
+        (ACTIVE[k] = ACTIVE[k] || []).push(n);
+        if (NOTES.length > MAX_NOTES) NOTES.splice(0, NOTES.length - MAX_NOTES);
+        return;
+    }
+    if (type === 0xB0) {                           // sustain pedal
+        if (b >= 64) { SUSTAIN[ch] = true; return; }
+        SUSTAIN[ch] = false;
+        var held = SUSTAINED[ch] || [];
+        for (var i = 0; i < held.length; i++) if (held[i].e === null) held[i].e = t;
+        SUSTAINED[ch] = [];
+        return;
+    }
+    var key = ch + ":" + a, list = ACTIVE[key];    // note off
+    if (!list || !list.length) return;
+    var note = list.shift();
+    if (SUSTAIN[ch]) (SUSTAINED[ch] = SUSTAINED[ch] || []).push(note);
+    else note.e = t;
+}
+
+var EARLY = 0.125;   // notes played up to a 1/32 note early still belong to the bar they lead into
+
+// the notes of window [S, E) (musical beats, latency applied), relative to S
+function notesIn(S, E, latB) {
+    var out = [];
+    for (var i = 0; i < NOTES.length; i++) {
+        var n = NOTES[i];
+        if (n.q < cutSeq) continue;
+        var s = n.s - latB;
+        if (s < S - EARLY || s >= E - EARLY) continue;
+        var e = n.e === null ? E : Math.min(E, n.e - latB);
+        var st = Math.max(0, s - S);
+        out.push({ pitch: n.p, start_time: st, duration: Math.max(1 / 64, e - S - st), velocity: n.v, mute: 0 });
+    }
+    return out;
+}
+
+function doCaptureNotes(j) {
+    var info = timing();
+    var raw = rawNow();
+    if (raw === null) { status("No clock yet: is the audio engine running?"); return; }
+    var latB = latencyBeats(info);
+    var S = j.E - j.bars * j.barLen;
+    if (raw - latB < j.E - 1e-6) { status("That bar line hasn't been reached yet"); return; }
+    if (epochRaw !== null && S + latB < epochRaw - EARLY - 1e-6) {
+        var have = Math.floor((j.E - (epochRaw - latB)) / j.barLen);
+        status("Only ~" + Math.max(0, have) + " bars of notes so far (the device just loaded, or the song position jumped). Try fewer bars.");
+        return;
+    }
+    var notes = notesIn(S, j.E, latB);
+    if (!notes.length) { status(j.force ? "No notes in those bars" : "No notes here, skipped (linked capture)"); return; }
+    VIEW.last = { S: S, E: j.E, t: Date.now(), bars: j.bars };
+    placeNotes(notes, { job: j.id, bars: j.bars, barLen: j.barLen, S: S, E: j.E });
+}
+
+function placeNotes(notes, meta) {
+    if (ABORT[meta.job]) { status("Cancelled"); return; }
+    var src = sourceTrack();
+    if (!src.path) { status("Device must be on a track"); return; }
+    var prevSelId = +new LiveAPI("live_set view selected_track").id;
+    var nTracks = new LiveAPI("live_set").getcount("tracks");
+    var wasArmed = getNum(src.api, "arm");
+    var trk = destTrack(src);
+    if (prevSelId && new LiveAPI("live_set").getcount("tracks") !== nTracks) {
+        try { new LiveAPI("live_set view").set("selected_track", "id", prevSelId); } catch (e) { log("restore selection", e); }
+    }
+    // copying the track (exclusive arm / auto-arm) can disarm it: keep your keyboard connected
+    var rearm = function () { try { if (wasArmed && !getNum(src.api, "arm")) src.api.set("arm", 1); } catch (e) { log("re-arm", e); } };
+    rearm(); later(300, rearm); later(1200, rearm);   // Live applies the copy's arm/selection changes a moment later
+    var L = meta.bars * meta.barLen;
+    var slot = pickSlot(trk);
+    var s = new LiveAPI(slot.path);
+    s.call("create_clip", L);
+    var clip = new LiveAPI(slot.path + " clip");
+    if (!clip.id || +clip.id === 0) { status("Live refused the clip"); return; }
+    clip.call("add_new_notes", { notes: notes });
+    clip.set("looping", 1);
+    clip.set("loop_end", L);
+    clip.set("loop_start", 0);
+    clip.set("end_marker", L);
+    clip.set("start_marker", 0);
+    var clipName = plural(meta.bars) + " " + clockStr();
+    clip.set("name", clipName);
+    LAST = { job: meta.job, slotPath: slot.path, clipName: clipName, trackPath: trk.path, trackName: trk.name, created: !!trk.created };
+    VIEW.flash = { kind: "captured", t: Date.now(), text: "Captured " + plural(meta.bars),
+                   sub: "\u2192 " + trk.name + "  \u00b7  " + notes.length + " note" + (notes.length === 1 ? "" : "s") + "  \u00b7  double-tap or Undo to take it back" };
+    var launched = P.launch ? launchInPhase(clip, meta) : "";
+    status("Captured " + plural(meta.bars) + " (" + notes.length + " notes) -> " + trk.name + " slot " + (slot.index + 1) + launched);
+}
+
+// notes of a MIDI clip as [{pitch, start_time, ...}]
+function clipNotes(clip, len) {
+    var r = clip.call("get_notes_extended", 0, 128, 0, len);
+    var txt = r && r.length !== undefined && typeof r !== "string" ? r.join(" ") : String(r);
+    var i = txt.indexOf("{");
+    if (i >= 0) { try { return JSON.parse(txt.slice(i)).notes || []; } catch (e) { log("notes json", e, txt.slice(0, 200)); } }
+    return [];
+}
+
+// MIDI: Live's recording (clip time 0 = bar line R0) against the device's raw note stamps.
+// Latency = the median of (device stamp - Live's position) over matching notes.
+function calMeasureNotes(st) {
+    try {
+        var info = timing(), rec = st.recNotes || [], diffs = [];
+        for (var i = 0; i < rec.length; i++) {
+            var want = st.R0 + rec[i].start_time, best = null;
+            for (var k = NOTES.length - 1; k >= 0; k--) {
+                var n = NOTES[k];
+                if (n.p !== rec[i].pitch) continue;
+                var d = n.s - want;
+                if (Math.abs(d) < 0.5 && (best === null || Math.abs(d) < Math.abs(best))) best = d;
+            }
+            if (best !== null) diffs.push(best);
+        }
+        log("cal midi: recorded", rec.length, "matched", diffs.length, JSON.stringify(diffs.slice(0, 20)));
+        if (diffs.length < 3) { calFinish(st, "Calibration: play at least a few notes while it records (" + diffs.length + " matched). Latency unchanged."); return; }
+        diffs.sort(function (a, b) { return a - b; });
+        var med = diffs[Math.floor(diffs.length / 2)];
+        var ms = Math.round(med * 60000 / info.tempo * 100) / 100;
+        var spread = (diffs[Math.floor(diffs.length * 0.75)] - diffs[Math.floor(diffs.length * 0.25)]) * 60000 / info.tempo;
+        if (ms < -50 || ms > 300) { calFinish(st, "Calibration result doesn't make sense (" + ms.toFixed(1) + " ms). Latency unchanged."); return; }
+        P.latencyMs = ms;
+        outlet(0, "latparam", ms);
+        if (P.group > 0) messnamed(BUS, "setlatency", uid, ms, MODE);
+        calFinish(st, "Calibrated: Latency " + ms.toFixed(2) + " ms (" + diffs.length + " notes, spread " + spread.toFixed(1) + " ms)" + (P.group > 0 ? ", applied to linked Capture Notes" : ""));
+    } catch (e) { calFinish(st, "Calibration failed: " + e); }
+}
+
+// MIDI view: a small piano roll of the notes heard (latency applied), pitch range fitted to what's visible
+function drawNotes(g, C, X, left, right, top, bot, regS, regE, st) {
+    var latB = latencyBeats({ tempo: VIEW.tempo }, true), vis = [], lo = 128, hi = -1;
+    for (var i = NOTES.length - 1; i >= 0; i--) {
+        var n = NOTES[i];
+        if (n.q < cutSeq) break;
+        var s = n.s - latB, e = n.e === null ? VIEW.now : n.e - latB;
+        if (e < left) { if (s < left - 64) break; continue; }
+        if (s > right) continue;
+        vis.push([s, e, n.p, n.v]);
+        if (n.p < lo) lo = n.p;
+        if (n.p > hi) hi = n.p;
+    }
+    if (!vis.length) {
+        g.set_font_size(9); rgba(C.text, 0.35);
+        g.move_to(8, (top + bot) / 2 + 3); g.show_text("Play some notes: they'll show up here on the grid");
+        return;
+    }
+    lo -= 2; hi += 2;
+    if (hi - lo < 12) { var c = (hi + lo) / 2; lo = c - 6; hi = c + 6; }
+    var rowH = (bot - top - 4) / (hi - lo + 1), hgt = Math.max(1.5, Math.min(6, rowH - 0.5));
+    for (var k = 0; k < vis.length; k++) {
+        var v = vis[k], y = bot - 2 - (v[2] - lo + 1) * rowH + (rowH - hgt) / 2;
+        var inside = v[0] >= regS - EARLY && v[0] < regE - EARLY && !st.inactive;
+        rgba(inside ? C.acc : C.wave, inside ? 0.55 + 0.45 * v[3] / 127 : 0.35 + 0.25 * v[3] / 127);
+        g.rectangle(X(v[0]), y, Math.max(1.5, X(v[1]) - X(v[0])), hgt); g.fill();
+    }
 }

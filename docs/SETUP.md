@@ -29,6 +29,12 @@ For each track that records a live input (vocal mic, guitar, bass, and so on):
 
 The dev computer's template is in `templates/Capture Layers (dev computer).als`, for reference. It uses that computer's plugins (BUFFR, AmpliTube 5, Guitar Rig 6, LittleAlterBoy, GS-5) and interface channels (MV7, Scarlett 1/2), so on the studio computer it's usually better to **add the device to your existing studio template** than to use this file. `./install.sh --template` copies it over if you want to look at it.
 
+## 2b. MIDI tracks: Capture Notes
+1. Drag **Capture Notes** (User Library › Presets › MIDI Effects › Max MIDI Effect) onto each MIDI track you play, **first in the chain** (before arpeggiators, chords and the instrument), so it logs the notes you actually play.
+2. The track has to be armed (or on monitor In) for notes to reach it. Selecting a MIDI track arms it in Live by default, so this usually just works.
+3. **Setup → Calibrate** while playing some notes in time for ~10 s (see step 4). Live's own MIDI recording is the reference, so captured notes sit where Live would have recorded them.
+4. **→ New layer** makes a copy of the track (same instrument and effects) with No Input, and puts the clip there. On a heavy set, making a track takes Live a few seconds (see DEVELOPER.md); **→ Free layer** with a couple of empty copies prepared avoids that.
+
 ## 3. Map your buttons
 - In Live, open MIDI Map (Cmd-M) or Key Map (Cmd-K) and click a button on **one** device: **CAPTURE**, or any of **1 bar / 2 bars / 4 bars / 8 bars / 16 bars**. Assign a pad, footswitch or key. With Link set to All or Sel, that one mapping drives every linked device.
 - With **Link: Sel**, the selected track decides who captures, so one set of mappings covers every instrument.

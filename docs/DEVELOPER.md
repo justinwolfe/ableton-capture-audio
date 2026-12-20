@@ -154,6 +154,24 @@ r capaudio_bus → v8 (linked captures from other devices)
 5. Latency = −(match position − nearest bar line) ÷ sr. Reject if match quality is below 0.5, if the match isn't on the expected bar, or if the result is outside −50…500 ms. In those cases it tells you and leaves Latency unchanged.
 6. Put everything back in `calFinish` on every path, success or failure: delete the clip, stop it if still recording, switch the devices back on, restore quantization, arm and transport. Set the Latency parameter (`latparam`). If Link isn't Off, broadcast `setlatency`, which linked devices copy unless they're Off.
 
+### Capture Notes (MIDI mode of the same script)
+`build.py --midi` prepends `var MODE = "midi";` to the JS and builds a MIDI effect (`mmmm` header, amxdtype 1835887981) with `midiin → midiout` passing everything through and `midiin → prepend mb → v8`. The DSP clock is the same (plugphasor~ + plugsync~ → beat channel → `record~`), but the ring is 8 s and the audio channels are `sig~ 0`: it's only there so `readHead()` + `snapshot~` give the beat position *right now*, accurate to one signal vector.
+- `mb()` parses raw bytes (running status, realtime ignored) and `midiEvent()` stamps note-ons/offs and sustain (CC64) with `rawNow()`, the raw beat of the newest ring sample. Notes live in `NOTES` ({s, e, p, v, q}); held notes in `ACTIVE`, pedal-held ones in `SUSTAINED`. Latency is applied when drawing and capturing, never stored.
+- **Song-position jumps** (stop + restart elsewhere, loop brace, relocating) are detected in `watchJumps()` from the display task; `noteEpoch()` then sets `cutSeq` so only notes from the current pass can be captured, and `epochRaw` is where history starts. A capture reaching further back says "Only ~N bars of notes so far".
+- `doCaptureNotes()` → `notesIn(S, E, latB)`: notes starting in [S − 1/32, E − 1/32), early ones pulled to 0, lengths cut at E, still-held notes end at E. No notes → nothing is created (linked: "skipped"). `placeNotes()` makes the clip with `create_clip` + `add_new_notes({notes})`, then the same looping, naming, `LAST`, flash and `launchInPhase()` as audio.
+- Destinations: This track / Free layer / New layer; New layer uses the `newFxLayer()` copy path (an instrument is needed), and `CAP_DEVICE_RE` removes either capture device from the copy. Copying can disarm the source (exclusive arm/auto-arm, applied by Live after the script returns), so `placeNotes()` re-arms it immediately, after 300 ms and after 1.2 s.
+- Layer blocks are per kind: `isLayer(t)` = same kind of track as the device's (audio or MIDI) with No Input.
+- Calibrate (MIDI): the shared flow (plugins before the device off, arm, transport, record 2 bars into an empty slot) plus `midi_recording_quantization` set to none and restored. `calMeasureNotes()` matches each recorded note to the device's stamp with the same pitch within half a beat and takes the median difference. Latency is only broadcast to devices of the same kind (`setlatency origin ms kind`; old devices without the kind count as audio).
+- With **This track**, the new clip plays on the same track, so its notes pass through the device again and would be part of the next capture, like overdubbing. New layer avoids that.
+- Limits: notes, velocities and the sustain pedal only. Pitch bend, mod wheel and other CCs aren't written (Live's API can't easily put them into a clip).
+
+**Validated 2026-12-19** with a 4-bar MIDI clip on "CN Source" routed into "CN Test" (MIDI From):
+- This track, 2 bars: 8 notes at 0.006, 0.998, 2.001 … beats (within 0.006 beats ≈ 3 ms, Live's track-to-track MIDI delivery), lengths 0.49–0.50 as played.
+- New layer: copy with no capture device, No Input, disarmed, clip playing in phase; source kept its input, arm and selection (after the re-arm fix). Undo removed the layer track.
+- Link: a press on a Capture Audio captured 4 bars of notes on the linked Capture Notes.
+- Calibrate: 16 of 16 notes matched, 0.34 ms (spread 1.5 ms), quantization restored.
+- History: a 16-bar press 6 s after loading was refused ("Only ~2 bars of notes so far").
+
 ### Gotchas found while building it
 - `plugin~` and `plugout~` arguments are **channel numbers**, not a channel count: `plugin~ 2` means "channel 2 only". Use `plugin~ 1 2` / `plugout~ 1 2`. The first builds used `plugin~ 2`, which passed only the right channel and recorded only one side. Fixed on 2026-12-19. The default set refers to the library .amxd rather than embedding a copy, so it picked up the fix without being saved again.
 - A `LiveAPI` object made before Live has finished loading the device is dead (`id` 0) and returns zeros forever. The display's song object is recreated whenever its id is 0, which fixed a timeline that showed bar -10.
@@ -180,6 +198,7 @@ For debugging, set `DEBUGLOG = true` in the JS. Every log line is then appended 
 
 ### ableton-js test helpers (`~/Projects/ableton-harness/scripts`)
 - `ca-reload {track}`: replaces Capture Audio on a track with the current library version.
+- `cn-reload {track, device}`: replaces Capture Notes (or Capture Audio) on a track, keeping its settings and arm.
 - `ca-test-capture {track, bars, end, dest, launch, latency, link, wait}`: sets the device's parameters, presses CAPTURE, and lists the resulting clips and their warp markers.
 - `ca-phase {n}`: prints the song position minus the clip position for playing CA clips, to check phase.
 - `ca-latency-probe {channel, latency}`: records an input natively *and* captures it, so you can cross-correlate the two (see below). It expects an audio track named `CA Test` with Capture Audio on it.

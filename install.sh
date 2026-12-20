@@ -1,5 +1,5 @@
 #!/bin/bash
-# Install Capture Audio into an Ableton User Library (macOS).
+# Install Capture Audio and Capture Notes into an Ableton User Library (macOS).
 #
 #   ./install.sh                       # default User Library (~/Music/Ableton/User Library)
 #   ./install.sh "/path/to/User Library"
@@ -31,10 +31,13 @@ if [ ! -d "$UL" ]; then
 fi
 
 DEV_DIR="$UL/Presets/Audio Effects/Max Audio Effect"
+MIDI_DIR="$UL/Presets/MIDI Effects/Max MIDI Effect"
 CAP_DIR="$UL/Samples/Captured Audio"
-mkdir -p "$DEV_DIR" "$CAP_DIR"
+mkdir -p "$DEV_DIR" "$MIDI_DIR" "$CAP_DIR"
 cp "device/Capture Audio.amxd" "$DEV_DIR/Capture Audio.amxd"
+cp "device/Capture Notes.amxd" "$MIDI_DIR/Capture Notes.amxd"
 echo "Installed device  -> $DEV_DIR/Capture Audio.amxd"
+echo "Installed device  -> $MIDI_DIR/Capture Notes.amxd"
 echo "Capture folder    -> $CAP_DIR"
 
 if [ "$TEMPLATE" = 1 ]; then
@@ -52,3 +55,4 @@ fi
 echo
 echo "Next: in Live, open the browser at User Library > Presets > Audio Effects > Max Audio Effect"
 echo "and drop Capture Audio on each input track. Then press Calibrate on one of them (docs/SETUP.md, step 4)."
+echo "For MIDI tracks: User Library > Presets > MIDI Effects > Max MIDI Effect > Capture Notes, first in the chain."
