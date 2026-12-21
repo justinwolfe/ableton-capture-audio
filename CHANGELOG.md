@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-20
+- Fixed: a footswitch that sends only "on" (no "off" on release) worked once and then never again: Live passes a mapped button's value to the device only when it changes, and the Capture button stayed on. The device now switches CAPTURE, the length buttons, Undo and Calibrate back off ~60 ms after each press (`releaseButton()` via `thispatcher script send <varname> 0`; the handlers ignore the 0). Diagnosed by watching the parameter while pressing the pedal: first press 0→1 made a layer, second press changed nothing.
 - **Performance** (measured on Guitar, then on all three tracks):
   - Live's freeze when a track is created or deleted: **10–13.5 s → 0.3–0.4 s**. The freeze came from the devices' constant polling, not from the set. Device swaps no longer stall either.
   - Calls into Live: 125/s per device → ~2/s. Tempo, time signature, play state and the selected track are now observed (`SONG`), song position comes from the device's beat clock, and `current_song_time` is read about once a second (immediately after a play/stop or a position jump).

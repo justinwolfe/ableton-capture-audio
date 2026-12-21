@@ -159,8 +159,16 @@ function keepListening() {
 
 function bars(i) { P.bars = BAR_CHOICES[clampInt(i, 0, BAR_CHOICES.length - 1)]; }
 // one-tap capture buttons: "quick <bars> <value>"
+// Some footswitches send only "on" when pressed, never "off". Live passes a mapped button's value to the
+// device only when it changes, so after the first press every later one would be lost. Each button is
+// therefore switched back off right after a press (its "off" is ignored by the handlers below).
+function releaseButton(varname) {
+    later(60, function () { try { outlet(0, "tp", "script", "send", varname, 0); } catch (e) { } });
+}
+
 function quick(nb, v) {
     if (v === 0 || v === "0") return;
+    releaseButton("Capture " + nb);
     nb = clampInt(nb, 1, 64);
     var k = BAR_CHOICES.indexOf(nb);
     if (k >= 0) { P.bars = nb; outlet(0, "barsparam", k); }
@@ -345,6 +353,7 @@ var DOUBLE_TAP_MS = 400;
 var tapTask = null;     // a single tap waits this long to see whether a second one follows
 function pressed(v, nb) {
     if (v === 0 || v === "0") return;
+    releaseButton("Capture");
     var now = Date.now();
     if (now - lastPress < 60) return;            // contact bounce
     lastPress = now;
@@ -370,7 +379,7 @@ function pressed(v, nb) {
 }
 
 // mappable Undo button
-function undo(v) { if (v === 0 || v === "0") return; takeBack(); }
+function undo(v) { if (v === 0 || v === "0") return; releaseButton("Undo Capture"); takeBack(); }
 
 function takeBack() {
     if (VIEW.pendingJob) {
@@ -1532,6 +1541,7 @@ var CAL_BARS = 2;
 
 function calibrate(v) {
     if (v === 0 || v === "0") return;
+    releaseButton("Calibrate");
     if (calBusy) { status("Calibration already running"); return; }
     if (!deviceReady || !sr || !RING) { status("Not ready (is Live's audio engine on?)"); return; }
     var src = sourceTrack();

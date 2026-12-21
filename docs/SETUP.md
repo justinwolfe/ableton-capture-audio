@@ -41,6 +41,8 @@ Making a track can make Live stall for a few seconds in a big set. To avoid it, 
 - MIDI: duplicate the instrument track, remove Capture Notes from the copy, set its input to **No Input**.
 
 ## 3. Map your buttons
+
+Any footswitch works, including ones that send only a message on press: the device switches its buttons back off after each press. Mapping is per device: if a device is deleted and added again (for example when it's updated by replacing it), map the pedal again.
 - In Live, open MIDI Map (Cmd-M) or Key Map (Cmd-K) and click a button on **one** device: **CAPTURE**, or any of **1 bar / 2 bars / 4 bars / 8 bars / 16 bars**. Assign a pad, footswitch or key. With Link set to All or Sel, that one mapping drives every linked device.
 - With **Link: Sel**, the selected track decides who captures, so one set of mappings covers every instrument.
 - On a single footswitch mapped to CAPTURE: tap = capture, tap again while it waits = capture now, double-tap = take it back. **Undo** can also be mapped on its own.
