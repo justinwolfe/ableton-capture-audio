@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-20
+- Default set: Live crashed while recovering the morning's set, so the changes were re-applied to `capturer1` and saved as the new default `Templates/Capture Layers 2026-12-20.als` (Vocal L1, Guitar L1–L4, Bass DI L1 as empty layers; Link: Sel). Backup of the previous default in `Capture Audio/Backups`. New harness scripts: `ca-add-layer` (empty layer track after a source) and `ca-swap-slow` (swap the device in a set where Live stalls).
 - **Padding** (Setup → Pad: Off / 1 / 2 / 4 / 8 bars, default 2): clips keep extra audio/notes on each side of the loop, outside its markers, so a window that's a little off can be fixed by dragging the loop. Validated: Guitar 2-bar capture with markers at −4, 0, 4, 8 beats and the file end pinned at 10.52 beats; MIDI 2-bar capture with notes from −4.0 to 9.0 beats and the loop at 0–8.
 - Pad menu: Off / 1 / 2 / 4 / 8 bars (default 2), as much as exists on each side. Fixed: the Pad handler was named `pad`, the same as the date helper, so the menu had no effect; it's `padding` now. Validated 4 bars before the loop on Guitar.
 - **Empty layers first**: New layer / New layer + FX use an existing layer track with no clips before making a new one (no track-creation freeze). Validated on Guitar → Guitar L1; Undo removed only the clip.
