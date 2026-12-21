@@ -876,7 +876,7 @@ function placeClip(path, markers, meta) {
 
     var L = meta.bars * meta.barLen;
     clip.set("warping", 1);
-    var wmOk = setWarpMarkers(clip, markers);
+    var wmOk = setWarpMarkers(clip, markers, meta);
     fixTail(clip, markers, meta);
     clip.set("looping", 1);
     clip.set("loop_end", L);
@@ -903,14 +903,14 @@ function placeClip(path, markers, meta) {
 function fixTail(clip, markers, meta) {
     try {
         var last = markers[markers.length - 1];
-        var cur = readMarkers(clip) || [];
-        for (var i = 0; i < cur.length; i++) {
-            var m = cur[i];
-            if (m.beat_time <= last.beat + 1e-4) continue;
-            if (m.sample_time < meta.fileSec - 0.05) continue;      // not the end-of-file marker
+        var cur = readMarkers(clip) || [], m = null;
+        for (var i = 0; i < cur.length; i++) {               // the end-of-file marker (not the shadow just after it)
+            if (cur[i].sample_time < meta.fileSec - 0.05) continue;
+            if (!m || cur[i].beat_time < m.beat_time) m = cur[i];
+        }
+        if (m) {
             var want = Math.max(meta.tailBeat, last.beat + 1 / 32);
             if (Math.abs(m.beat_time - want) > 1e-4) clip.call("move_warp_marker", m.beat_time, want - m.beat_time);
-            break;
         }
         log("tail markers:", JSON.stringify(readMarkers(clip)));
     } catch (e) { log("fixTail", e); }
@@ -950,14 +950,18 @@ function addMarker(clip, beat, sec, style) {
     } else if (style === "json") clip.call("add_warp_marker", JSON.stringify({ beat_time: beat, sample_time: sec }));
 }
 
-function setWarpMarkers(clip, markers) {
-    // Remove whatever Live guessed, then pin each bar line.
+function setWarpMarkers(clip, markers, meta) {
+    // Remove whatever Live guessed, then pin each bar line. Live's end-of-file marker can't be removed,
+    // and Live refuses a marker that would make the stretch after it faster than 999 BPM, so that
+    // marker is first put where the file really ends (otherwise the last bar line won't stick when
+    // there's little audio after the loop).
     var styles = wmStyle ? [wmStyle] : ["obj", "dict", "json"];
     for (var si = 0; si < styles.length; si++) {
         var cur = readMarkers(clip) || [];
         for (var c = 0; c < cur.length; c++) {
             try { clip.call("remove_warp_marker", cur[c].beat_time); } catch (e) { }
         }
+        if (meta) fixTail(clip, markers, meta);
         for (var i = 0; i < markers.length; i++) {
             try { addMarker(clip, markers[i].beat, markers[i].sec, styles[si]); } catch (e) { }
         }
