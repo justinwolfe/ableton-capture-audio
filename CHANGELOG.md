@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-20
+- **Shared settings with per-track override**: every setting on the Setup page (Latency, Monitor via, Link, Launch, Snap, Pad) is shared by all Capture devices in the set; an All/Own switch next to each lets a track keep its own value. Latency and Monitor via are shared per kind (audio/MIDI). Devices sync over the bus (`shared`, `hello`/`state`); new devices join the set's values; on the first load after this update, the value most devices agree on becomes shared and devices that differ are marked Own (nothing changes). Replaces the Link `groupmode` and Calibrate `setlatency` broadcasts (still understood from older devices). Logic tested with `tests/test.js` (10 scenarios, simulated bus); messaging checked in Live on two test devices.
 - Fixed: a footswitch that sends only "on" (no "off" on release) worked once and then never again: Live passes a mapped button's value to the device only when it changes, and the Capture button stayed on. The device now switches CAPTURE, the length buttons, Undo and Calibrate back off ~60 ms after each press (`releaseButton()` via `thispatcher script send <varname> 0`; the handlers ignore the 0). Diagnosed by watching the parameter while pressing the pedal: first press 0→1 made a layer, second press changed nothing.
 - **Performance** (measured on Guitar, then on all three tracks):
   - Live's freeze when a track is created or deleted: **10–13.5 s → 0.3–0.4 s**. The freeze came from the devices' constant polling, not from the set. Device swaps no longer stall either.

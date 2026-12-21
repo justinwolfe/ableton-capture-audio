@@ -21,7 +21,7 @@ For each track that records a live input (vocal mic, guitar, bass, and so on):
 1. Drag **Capture Audio** from the browser (User Library › Presets › Audio Effects › Max Audio Effect) onto the track.
    - **Last in the chain** if you want your processed tone captured. This is the usual choice.
    - **First in the chain** if you want the dry signal and plan to use **To: New layer + FX** to re-amp later.
-2. Press **Setup** on the device for the settings below, and **Done** to close it.
+2. Press **Setup** on the device for the settings below, and **Done** to close it. These settings are **shared by every Capture device in the set** (Latency and Monitor via: every device of the same kind): set them once. To give one track its own value, flip the **All** switch next to the setting to **Own** on that track.
    **Monitor via:** choose *Live* if you hear that input through Live, or *Interface* if you use the interface's direct monitoring. With Interface, the device outputs silence so you don't hear yourself twice, and it still captures.
 3. **Link:** leave it on *All* (or *Sel*) on every input you want to capture together. Set it to *Off* for any device that should only respond to its own buttons.
 4. You don't need to arm the track or set its monitor switch. The device sets its own track to monitor **In** whenever it loads or captures. It only does this on tracks that have an input.

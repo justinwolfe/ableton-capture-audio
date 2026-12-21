@@ -138,6 +138,7 @@ function ready() {
     status("Ready. Play, then hit CAPTURE or a length.");
     if (IS_MIDI) noteEpoch();
     startView();
+    if (!SHARE.started) { SHARE.started = true; later(700, shareStartup); }
 }
 
 // The device can only capture what reaches it, so keep this (input) track monitoring "In".
@@ -179,12 +180,14 @@ function dest(i) { P.dest = clampInt(i, 0, DEST_NAMES.length - 1); }
 function hear(i) {
     P.hear = clampInt(i, 0, 1);
     outlet(0, "gain", P.hear === 0 ? 1 : 0);
+    shareChanged("monitor", P.hear);
 }
-function launch(v) { P.launch = v ? 1 : 0; }
+function launch(v) { v = v ? 1 : 0; var ch = v !== P.launch; P.launch = v; if (ch) shareChanged("launch", v); }
 
 // Setup overlay: rarely-changed settings live behind the Setup button (like LFO's overlay)
 var OVERLAY = ["ovPanel", "ovTitle", "ovLatL", "Latency", "Calibrate", "ovLinkL", "Link mode",
-               "ovLaunchL", "Launch", "ovSnapL", "Snap", "ovPadL", "Padding", "ovHelp"].concat(IS_MIDI ? [] : ["ovMonL", "Monitor"]);
+               "ovLaunchL", "Launch", "ovSnapL", "Snap", "ovPadL", "Padding", "ovHelp",
+               "Own Latency", "Own Link", "Own Launch", "Own Snap", "Own Pad"].concat(IS_MIDI ? [] : ["ovMonL", "Monitor", "Own Monitor"]);
 var setupOpen = 0;
 function setup(v) {
     setupOpen = v ? 1 : 0;
@@ -196,11 +199,11 @@ function setup(v) {
 var deviceOn = 1;
 function enabled(v) { deviceOn = v ? 1 : 0; }
 // Snap: 0 off, 1 nearest (ties round up), 2 always up, 3 always down
-function snap(v) { P.snap = clampInt(v, 0, 3); }
+function snap(v) { v = clampInt(v, 0, 3); var ch = v !== P.snap; P.snap = v; if (ch) shareChanged("snap", v); }
 // Padding: extra bars kept in the clip on each side of the loop (outside its markers), so a window that
 // is a bit off can be fixed by dragging the loop. Menu: Off / 1 / 2 / 4 / 8 bars (P.pad holds bars).
 var PAD_BARS = [0, 1, 2, 4, 8];
-function padding(v) { P.pad = PAD_BARS[clampInt(v, 0, PAD_BARS.length - 1)]; }   // (not "pad": that name is the date helper below)
+function padding(v) { var b = PAD_BARS[clampInt(v, 0, PAD_BARS.length - 1)]; var ch = b !== P.pad; P.pad = b; if (ch) shareChanged("pad", PAD_BARS.indexOf(b)); }   // (not "pad": that name is the date helper below)
 
 // Snap a bar count to a musical length (1, 2, 4, 8, 16) using the Snap mode.
 var SNAP_LENGTHS = [1, 2, 4, 8, 16];
@@ -223,11 +226,11 @@ function link(v) {
     v = clampInt(v, 0, 2);
     if (v === P.group) return;
     P.group = v;
-    if (v > 0) messnamed(BUS, "groupmode", uid, v);
+    shareChanged("link", v);
 }
-function groupmode(origin, v) {
+function groupmode(origin, v) {             // from devices built before shared settings
     v = clampInt(v, 1, 2);
-    if (origin === uid || P.group === 0 || P.group === v) return;
+    if (origin === uid || P.group === 0 || P.group === v || SHARE.own.link) return;
     P.group = v;
     outlet(0, "linkparam", v);
 }
@@ -264,7 +267,11 @@ function selectedHasDevice() {
     }
     return false;
 }
-function latency(ms) { P.latencyMs = +ms || 0; }
+function latency(ms) {
+    var v = +ms || 0, ch = Math.abs(v - P.latencyMs) > 1e-6;
+    P.latencyMs = v;
+    if (ch) shareChanged("latency", v);
+}
 function head(v) { headFrac = v; }
 
 function clampInt(v, lo, hi) {
@@ -1647,8 +1654,7 @@ function calMeasure(st) {
         }
         P.latencyMs = ms;
         outlet(0, "latparam", ms);
-        if (P.group > 0) messnamed(BUS, "setlatency", uid, ms, MODE);
-        calFinish(st, "Calibrated: Latency " + ms.toFixed(2) + " ms (match " + r.quality.toFixed(2) + ")" + (P.group > 0 ? ", applied to linked devices" : ""));
+        calFinish(st, "Calibrated: Latency " + ms.toFixed(2) + " ms (match " + r.quality.toFixed(2) + ")" + (SHARE.own.latency ? ", this track only" : ", shared with all Capture Audio"));
     } catch (e) { calFinish(st, "Calibration failed: " + e); }
 }
 
@@ -1666,8 +1672,8 @@ function calFinish(st, msg) {
 }
 
 // another linked device calibrated: same interface, same number
-function setlatency(origin, ms, kind) {
-    if (origin === uid || P.group === 0) return;
+function setlatency(origin, ms, kind) {    // from devices built before shared settings
+    if (origin === uid || P.group === 0 || SHARE.own.latency) return;
     if ((kind || "audio") !== MODE) return;     // MIDI and audio latencies are different numbers
     P.latencyMs = +ms;
     outlet(0, "latparam", +ms);
@@ -1919,8 +1925,7 @@ function calMeasureNotes(st) {
         if (ms < -50 || ms > 300) { calFinish(st, "Calibration result doesn't make sense (" + ms.toFixed(1) + " ms). Latency unchanged."); return; }
         P.latencyMs = ms;
         outlet(0, "latparam", ms);
-        if (P.group > 0) messnamed(BUS, "setlatency", uid, ms, MODE);
-        calFinish(st, "Calibrated: Latency " + ms.toFixed(2) + " ms (" + diffs.length + " notes, spread " + spread.toFixed(1) + " ms)" + (P.group > 0 ? ", applied to linked Capture Notes" : ""));
+        calFinish(st, "Calibrated: Latency " + ms.toFixed(2) + " ms (" + diffs.length + " notes, spread " + spread.toFixed(1) + " ms)" + (SHARE.own.latency ? ", this track only" : ", shared with all Capture Notes"));
     } catch (e) { calFinish(st, "Calibration failed: " + e); }
 }
 
@@ -1951,4 +1956,158 @@ function drawNotes(g, C, X, left, right, top, bot, regS, regE, st) {
         rgba(inside ? C.acc : C.wave, inside ? 0.55 + 0.45 * v[3] / 127 : 0.35 + 0.25 * v[3] / 127);
         g.rectangle(X(v[0]), y, Math.max(1.5, X(v[1]) - X(v[0])), hgt); g.fill();
     }
+}
+
+
+// ================================================================ shared settings
+// The Setup page's settings are shared by every Capture device in the set unless a track overrides one
+// ("Own" switch next to it). Latency and Monitor via are shared only between devices of the same kind
+// (audio / MIDI). Each device keeps its own copy of every value (saved with the set as usual) and
+// devices tell each other about changes over the bus:
+//   shared <origin> <kind> <key> <value>         a shared setting changed on one device
+//   hello <origin> <kind> <req>                  "tell me your settings" -> each device answers with
+//   state <target> <req> <from> <kind> <est> <6 values> <6 own flags>
+// est = "established": the device was already set up when the set loaded, or has been running > 3 s.
+// Startup (shareStartup, 0.7 s after load):
+//  - established peers exist: take their shared values for every setting this device doesn't own
+//    (a device added to the set, or brought in from another set, joins the set's settings);
+//  - none (the set is loading): a device that was already set up does nothing; a device from before
+//    shared settings (first load after the update) compares with the others loading with it: the value
+//    most devices have becomes shared, and a device that differs keeps its value as "Own".
+var SHARE_KEYS = ["latency", "monitor", "link", "launch", "snap", "pad"];
+var SHARE_VARNAME = { latency: "Latency", monitor: "Monitor", link: "Link mode", launch: "Launch", snap: "Snap", pad: "Padding" };
+var SHARE_DEFAULT = { latency: IS_MIDI ? 0 : 56.75, monitor: 0, link: 1, launch: 1, snap: 1, pad: 2 };
+var SHARE = { started: false, ready: false, readyT: 0, cfg: 0, cfgAtLoad: null, collect: null,
+              own: { latency: 0, monitor: 0, link: 0, launch: 0, snap: 0, pad: 0 } };
+
+function shareApplies(key) { return !(IS_MIDI && key === "monitor"); }
+function shareByKind(key) { return key === "latency" || key === "monitor"; }
+function shareCur(key) {
+    switch (key) {
+        case "latency": return P.latencyMs;
+        case "monitor": return P.hear;
+        case "link": return P.group;
+        case "launch": return P.launch;
+        case "snap": return P.snap;
+        case "pad": return Math.max(0, PAD_BARS.indexOf(P.pad));
+    }
+    return 0;
+}
+function shareEq(key, a, b) { return key === "latency" ? Math.abs(+a - +b) < 0.005 : Math.round(+a) === Math.round(+b); }
+
+// a param's value changed here (by you, or by calibration)
+function shareChanged(key, v) {
+    if (!SHARE.ready || SHARE.own[key] || !shareApplies(key)) return;
+    messnamed(BUS, "shared", uid, MODE, key, v);
+}
+// another device changed a shared setting
+function shared(origin, kind, key, v) {
+    if (origin === uid || !SHARE.ready || SHARE.own[key] === undefined || SHARE.own[key] || !shareApplies(key)) return;
+    if (shareByKind(key) && kind !== MODE) return;
+    shareApply(key, v);
+}
+// set our own value (and its control) without echoing it back to the others
+function shareApply(key, v) {
+    if (shareEq(key, v, shareCur(key))) return;
+    switch (key) {
+        case "latency": P.latencyMs = +v; break;
+        case "monitor": P.hear = clampInt(v, 0, 1); outlet(0, "gain", P.hear === 0 ? 1 : 0); break;
+        case "link": P.group = clampInt(v, 0, 2); break;
+        case "launch": P.launch = +v ? 1 : 0; break;
+        case "snap": P.snap = clampInt(v, 0, 3); break;
+        case "pad": P.pad = PAD_BARS[clampInt(v, 0, PAD_BARS.length - 1)]; break;
+    }
+    outlet(0, "tp", "script", "send", SHARE_VARNAME[key], +v);   // the control's own output then matches P: no echo
+}
+
+// "Own" switches: 1 = this track keeps its own value, 0 = follow the shared value
+function own(key, v) {
+    if (SHARE.own[key] === undefined) return;
+    v = +v ? 1 : 0;
+    if (SHARE.own[key] === v) return;
+    SHARE.own[key] = v;
+    if (!SHARE.ready || v) return;
+    // back to shared: pick up what the others have
+    collectStates(function (states) {
+        var val = shareMajority(states, key, true);
+        if (val !== null) shareApply(key, val);
+    });
+}
+function setOwn(key, v) { SHARE.own[key] = v ? 1 : 0; outlet(0, "tp", "script", "send", "Own " + (key === "pad" ? "Pad" : key.charAt(0).toUpperCase() + key.slice(1)), v ? 1 : 0); }
+function sharecfg(v) { SHARE.cfg = +v ? 1 : 0; if (SHARE.cfgAtLoad === null && !SHARE.started) SHARE.cfgAtLoad = SHARE.cfg; }
+
+function collectStates(cb) {
+    var req = uid + "_" + (Date.now() % 1000000);
+    SHARE.collect = { id: req, states: [] };
+    messnamed(BUS, "hello", uid, MODE, req);
+    later(600, function () { var c = SHARE.collect; SHARE.collect = null; cb(c && c.id === req ? c.states : []); });
+}
+function hello(origin, kind, req) {
+    if (origin === uid) return;
+    later(5 + Math.floor(Math.random() * 30), function () {
+        var est = SHARE.cfgAtLoad === 1 || (SHARE.ready && Date.now() - SHARE.readyT > 3000) ? 1 : 0;
+        var a = ["state", origin, req, uid, MODE, est];
+        for (var i = 0; i < SHARE_KEYS.length; i++) a.push(shareCur(SHARE_KEYS[i]));
+        for (var k = 0; k < SHARE_KEYS.length; k++) a.push(SHARE.own[SHARE_KEYS[k]] ? 1 : 0);
+        messnamed.apply(null, [BUS].concat(a));
+    });
+}
+function state(target, req, from, kind, est) {
+    if (target !== uid || !SHARE.collect || SHARE.collect.id !== req) return;
+    var a = Array.prototype.slice.call(arguments), vals = {}, owns = {};
+    for (var i = 0; i < SHARE_KEYS.length; i++) { vals[SHARE_KEYS[i]] = +a[5 + i]; owns[SHARE_KEYS[i]] = +a[5 + SHARE_KEYS.length + i]; }
+    SHARE.collect.states.push({ from: from, kind: kind, est: +est, vals: vals, own: owns });
+}
+
+// the value most devices share for a key (only devices it applies to, not ones that own it).
+// estOnly: only established devices. Ties: the default value if it's among them, else the smallest.
+function shareMajority(states, key, estOnly) {
+    var counts = [];
+    for (var i = 0; i < states.length; i++) {
+        var st = states[i];
+        if (estOnly && !st.est) continue;
+        if (st.own[key]) continue;
+        if (shareByKind(key) && st.kind !== MODE) continue;
+        if (key === "monitor" && st.kind === "midi") continue;
+        var v = st.vals[key], hit = null;
+        for (var c = 0; c < counts.length; c++) if (shareEq(key, counts[c].v, v)) hit = counts[c];
+        if (hit) hit.n++; else counts.push({ v: v, n: 1 });
+    }
+    if (!counts.length) return null;
+    var best = null;
+    for (var c2 = 0; c2 < counts.length; c2++) {
+        var x = counts[c2];
+        if (!best || x.n > best.n) { best = x; continue; }
+        if (x.n === best.n) {
+            var xd = shareEq(key, x.v, SHARE_DEFAULT[key]), bd = shareEq(key, best.v, SHARE_DEFAULT[key]);
+            if (xd && !bd) best = x; else if (xd === bd && x.v < best.v) best = x;
+        }
+    }
+    return best.v;
+}
+
+function shareStartup() {
+    if (SHARE.cfgAtLoad === null) SHARE.cfgAtLoad = SHARE.cfg;
+    collectStates(function (states) {
+        var est = states.filter(function (x) { return x.est; });
+        for (var i = 0; i < SHARE_KEYS.length; i++) {
+            var key = SHARE_KEYS[i];
+            if (!shareApplies(key)) continue;
+            if (est.length) {
+                if (SHARE.own[key]) continue;
+                var v = shareMajority(states, key, true);
+                if (v !== null) shareApply(key, v);
+            } else if (!SHARE.cfgAtLoad) {
+                var self = { from: uid, kind: MODE, est: 0, vals: {}, own: {} };
+                for (var k = 0; k < SHARE_KEYS.length; k++) { self.vals[SHARE_KEYS[k]] = shareCur(SHARE_KEYS[k]); self.own[SHARE_KEYS[k]] = 0; }
+                var m = shareMajority(states.concat([self]), key, false);
+                if (m !== null && !shareEq(key, m, shareCur(key))) setOwn(key, 1);
+            }
+        }
+        SHARE.cfg = 1;
+        outlet(0, "tp", "script", "send", "Shared setup", 1);
+        SHARE.ready = true; SHARE.readyT = Date.now();
+        var owned = SHARE_KEYS.filter(function (k) { return SHARE.own[k] && shareApplies(k); });
+        log("shared settings ready; peers", states.length, "established", est.length, "own", owned.join(","));
+    });
 }

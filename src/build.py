@@ -275,83 +275,112 @@ box(None, maxclass="panel", rect=(1000, 800, 348, 128), inl=1, outl=0, varname="
                                 "bgcolor": {"expression": "themecolor.live_surface_bg"},
                                 "bordercolor": {"expression": "themecolor.live_contrast_frame"}},
     border=1, **pres(DISP))
-label("Setup", (OX + 8, OY + 6, 120, 16), size=11.0, varname="ovTitle", hidden=1)
+label("Setup", (OX + 8, OY + 4, 60, 16), size=11.0, varname="ovTitle", hidden=1)
+label("All = same on every track \u00b7 Own = this track only", (OX + 120, OY + 6, 222, 14), size=8.5, varname="ovHelp", hidden=1)
 
-label("Latency", (OX + 8, OY + 28, 70, 15), varname="ovLatL", hidden=1)
+# Grid: two columns of label | control | All/Own switch, rows 24 px apart.
+R = [OY + 26, OY + 50, OY + 74, OY + 98]
+LX, LC, LS = OX + 8, OX + 60, OX + 144          # left: label, control (82 wide), switch (26 wide)
+RX, RC, RS = OX + 178, OX + 218, OX + 314       # right: label, control (94 wide), switch
+OWN_INFO = ("All: this setting is shared by every Capture device in the set (Latency and Monitor via: every device of "
+            "the same kind); changing it here changes it everywhere. Own: this track keeps its own value. Switching back "
+            "to All picks up the shared value.")
+
+
+def own_switch(key_title, x, y):
+    t = box(None, maxclass="live.text", rect=(1700, 620 + 22 * len(boxes) % 400, 26, 17), inl=1, outl=2, outtypes=["", ""],
+            mode=1, text="All", texton="Own", fontsize=8.5, fontname=FONT, hidden=1,
+            **ann("Own " + key_title, OWN_INFO), **pres((x, y, 26, 17)),
+            **param("Own " + key_title, "Own " + key_title[:4], 2, enum=["off", "on"], initial=0, info=OWN_INFO))
+    boxes[-1]["box"]["saved_attribute_attributes"]["valueof"]["parameter_invisible"] = 1   # stored with the set, not automatable
+    toprepend(t, "own " + {"Latency": "latency", "Monitor": "monitor", "Link": "link", "Launch": "launch",
+                            "Snap": "snap", "Pad": "pad"}[key_title], 1700)
+
+
+label("Latency", (LX, R[0] + 1, 52, 15), varname="ovLatL", hidden=1)
 LAT_INFO = ("Audio interface round-trip latency in ms. Press Calibrate to measure it (make some sound for ~10 s). "
             "Plugins placed before this device are compensated automatically.")
 if MIDI:
     LAT_INFO = ("How late your notes reach this device compared with where you meant them (you play to what you hear, "
                 "which is delayed by the audio output). Press Calibrate to measure it against Live's own MIDI recording.")
 nl = box(None, maxclass="live.numbox", rect=(960, 620, 60, 17), inl=1, outl=2, outtypes=["", "float"],
-         fontsize=9.0, fontname=FONT, hidden=1, **ann("Latency", LAT_INFO), **pres((OX + 82, OY + 27, 60, 17)),
+         fontsize=9.0, fontname=FONT, hidden=1, **ann("Latency", LAT_INFO), **pres((LC, R[0], 82, 17)),
          **param("Latency", "Latency", 0, mmin=-200.0, mmax=500.0, initial=0.0 if MIDI else 56.75, unitstyle=9, info=LAT_INFO))
 boxes[-1]["box"]["saved_attribute_attributes"]["valueof"]["parameter_units"] = "%.2f ms"
 toprepend(nl, "latency", 960)
 wire(rt, 8, nl, 0)
+own_switch("Latency", LS, R[0])
 CAL_INFO = ("Measure this input's latency: Live records 2 bars natively and the device lines them up with what it heard. "
-            "Make some sound while it runs. Sets Latency here and on linked devices; everything is put back afterwards.")
+            "Make some sound while it runs. Sets Latency (for every Capture Audio, unless Latency is Own); everything is "
+            "put back afterwards.")
 if MIDI:
     CAL_INFO = ("Measure note timing: Live records 2 bars of your playing (unquantized) and the device compares each note "
-                "with when it heard it. Play some notes in time while it runs. Sets Latency here and on linked "
-                "Capture Notes devices; everything is put back afterwards.")
+                "with when it heard it. Play some notes in time while it runs. Sets Latency (for every Capture Notes, "
+                "unless Latency is Own); everything is put back afterwards.")
 tc = box(None, maxclass="live.text", rect=(1380, 620, 70, 17), inl=1, outl=2, outtypes=["", ""],
          mode=0, text="Calibrate", texton="Calibrate", fontsize=9.0, fontname=FONT, hidden=1,
-         **ann("Calibrate", CAL_INFO), **pres((OX + 146, OY + 27, 70, 17)),
+         **ann("Calibrate", CAL_INFO), **pres((LC, R[1], 82, 17)),
          **param("Calibrate", "Calib", 2, enum=["off", "on"], info=CAL_INFO))
 toprepend(tc, "calibrate", 1380)
 
-ROW = [OY + 27, OY + 51, OY + 75, OY + 99] if not MIDI else [OY + 27, None, OY + 51, OY + 75]
+LINK_ROW = R[2] if MIDI else R[3]
 if not MIDI:
-  label("Monitor via", (OX + 8, OY + 52, 70, 15), varname="ovMonL", hidden=1)
-  MON_INFO = ("Live: you hear this track through Live. Interface: you monitor on your audio interface, so this device "
-              "passes silence (it still captures). The track is kept on monitor In either way.")
-  hv = box(None, maxclass="live.tab", rect=(1200, 620, 134, 17), inl=1, outl=3, outtypes=["", "", "float"],
-           num_lines_patching=1, num_lines_presentation=1, fontsize=9.0, fontname=FONT, livemode=1, hidden=1,
-           **ann("Monitor via", MON_INFO), **pres((OX + 82, OY + 51, 134, 17)),
-           **param("Monitor", "Monitor", 2, enum=["Live", "Interface"], initial=0, unitstyle=9, info=MON_INFO))
-  toprepend(hv, "hear", 1200)
+    label("Monitor", (LX, R[2] + 1, 52, 15), varname="ovMonL", hidden=1)
+    MON_INFO = ("Live: you hear this track through Live. Interface: you monitor on your audio interface, so this device "
+                "passes silence (it still captures). The track is kept on monitor In either way.")
+    hv = box(None, maxclass="live.tab", rect=(1200, 620, 134, 17), inl=1, outl=3, outtypes=["", "", "float"],
+             num_lines_patching=1, num_lines_presentation=1, fontsize=9.0, fontname=FONT, livemode=1, hidden=1,
+             **ann("Monitor via", MON_INFO), **pres((LC, R[2], 82, 17)),
+             **param("Monitor", "Monitor", 2, enum=["Live", "Interface"], initial=0, unitstyle=9, info=MON_INFO))
+    toprepend(hv, "hear", 1200)
+    own_switch("Monitor", LS, R[2])
 
-label("Link", (OX + 8, ROW[2] + 1, 70, 15), varname="ovLinkL", hidden=1)
+label("Link", (LX, LINK_ROW + 1, 52, 15), varname="ovLinkL", hidden=1)
 LINK_INFO = ("Off: only this device, only its own buttons. All: a press on any linked device captures every linked track "
-             "(silent ones skipped). Sel: only the selected track (or the input that owns a selected layer). "
-             "All/Sel is shared by every linked device.")
+             "(silent ones skipped). Sel: only the selected track (or the input that owns a selected layer).")
 tk = box(None, maxclass="live.tab", rect=(1120, 620, 134, 17), inl=1, outl=3, outtypes=["", "", "float"],
          num_lines_patching=1, num_lines_presentation=1, fontsize=9.0, fontname=FONT, livemode=1, hidden=1,
-         **ann("Link", LINK_INFO), **pres((OX + 82, ROW[2], 134, 17)),
+         **ann("Link", LINK_INFO), **pres((LC, LINK_ROW, 82, 17)),
          **param("Link mode", "Link", 2, enum=["Off", "All", "Sel"], initial=1, unitstyle=9, info=LINK_INFO))
 toprepend(tk, "link", 1120)
 wire(rt, 6, tk, 0)
+own_switch("Link", LS, LINK_ROW)
 
-label("Launch", (OX + 8, ROW[3] + 1, 70, 15), varname="ovLaunchL", hidden=1)
+label("Launch", (RX, R[0] + 1, 40, 15), varname="ovLaunchL", hidden=1)
 LAUNCH_INFO = "Launch the new clip right away, entering at the right bar of the phrase."
 tl = box(None, maxclass="live.text", rect=(1040, 620, 48, 17), inl=1, outl=2, outtypes=["", ""],
          mode=1, text="Off", texton="On", fontsize=9.0, fontname=FONT, hidden=1,
-         **ann("Launch", LAUNCH_INFO), **pres((OX + 82, ROW[3], 40, 17)),
+         **ann("Launch", LAUNCH_INFO), **pres((RC, R[0], 44, 17)),
          **param("Launch", "Launch", 2, enum=["off", "on"], initial=1, info=LAUNCH_INFO))
 toprepend(tl, "launch", 1040)
+own_switch("Launch", RS, R[0])
 
-label("Snap", (OX + 132, ROW[3] + 1, 34, 15), varname="ovSnapL", hidden=1)
+label("Snap", (RX, R[1] + 1, 40, 15), varname="ovSnapL", hidden=1)
 SNAP_INFO = ("When you click or drag bars in the timeline, round to a musical length (1, 2, 4, 8 or 16 bars): "
              "nearest (ties round up), always up, always down, or off.")
 ts = box(None, maxclass="live.menu", rect=(1300, 620, 84, 17), inl=1, outl=3, outtypes=["", "", "float"],
-         fontsize=9.0, fontname=FONT, hidden=1, **ann("Snap", SNAP_INFO), **pres((OX + 164, ROW[3], 84, 17)),
+         fontsize=9.0, fontname=FONT, hidden=1, **ann("Snap", SNAP_INFO), **pres((RC, R[1], 94, 17)),
          **param("Snap", "Snap", 2, enum=["Off", "Nearest", "Up", "Down"], initial=1, info=SNAP_INFO))
 toprepend(ts, "snap", 1300)
+own_switch("Snap", RS, R[1])
 
-label("Pad", (OX + 230, ROW[0] + 1, 30, 15), varname="ovPadL", hidden=1)
+label("Pad", (RX, R[2] + 1, 40, 15), varname="ovPadL", hidden=1)
 PAD_INFO = ("Extra audio (or notes) kept in the clip on each side of the loop, outside its markers. If the window was "
             "a little off, drag the loop or start marker into the padding. The loop itself is exactly the bars captured. "
             "Before: as many bars as the history holds, up to this. After: whatever has already been played past the end line "
             "when the clip is made (all of it for a selection made with the transport stopped).")
 tpd = box(None, maxclass="live.menu", rect=(1600, 620, 70, 17), inl=1, outl=3, outtypes=["", "", "float"],
-          fontsize=9.0, fontname=FONT, hidden=1, **ann("Padding", PAD_INFO), **pres((OX + 258, ROW[0], 82, 17)),
+          fontsize=9.0, fontname=FONT, hidden=1, **ann("Padding", PAD_INFO), **pres((RC, R[2], 94, 17)),
           **param("Padding", "Pad", 2, enum=["Off", "1 bar", "2 bars", "4 bars", "8 bars"], initial=2, info=PAD_INFO))
 toprepend(tpd, "padding", 1600)
-label("Settings here rarely change. Badges in the display show any that differ from the defaults.",
-      (OX + 230, ROW[0] + 26, 110, 60), size=8.5, varname="ovHelp", hidden=1)
-for bx in boxes[-1:]:
-    bx["box"]["linecount"] = 5
+own_switch("Pad", RS, R[2])
+
+# set up for shared settings yet? (0 in sets saved before shared settings existed: see shareStartup in the JS)
+scfg = box(None, maxclass="live.numbox", rect=(1760, 620, 40, 17), inl=1, outl=2, outtypes=["", "float"],
+           fontsize=9.0, fontname=FONT, **param("Shared setup", "Shared", 1, mmin=0.0, mmax=1.0, initial=0,
+                                                 info="Internal: shared settings set up"))
+boxes[-1]["box"]["saved_attribute_attributes"]["valueof"]["parameter_invisible"] = 1
+toprepend(scfg, "sharecfg", 1760)
 
 # Push banks (8 per bank)
 BANKS = {"0": {"index": 0, "name": "Capture", "parameters": ["Capture", "Capture 1", "Capture 2", "Capture 4", "Capture 8", "Capture 16", "End", "Destination"]},
