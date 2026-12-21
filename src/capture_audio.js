@@ -63,7 +63,32 @@ function status(s) {
     VIEW.status = s; VIEW.statusT = Date.now();
     log("status:", s);
     try { outlet(0, "status", "set", s); } catch (e) { log("status outlet error", e); }
+    if (VIEW.work) workSettle(String(s));
 }
+
+// ---- progress: VIEW.work is set while a capture (or an undo) is being made, so the display and
+// the CAPTURE button can say so. Every way a capture ends goes through status(), which settles it:
+// "Captured…"/"Undone…" (success, their flash is set by the caller), "Cancelled"/"…skipped…" (quietly),
+// anything else = it failed, shown as "Not captured" with the reason.
+function workStart(phase, sub, extra) {
+    VIEW.work = { t: Date.now(), phase: phase, sub: sub };
+    if (extra) for (var k in extra) VIEW.work[k] = extra[k];
+    try { var st = viewState(); updateCapButton(st); mgraphics.redraw(); } catch (e) { }
+}
+function workPhase(phase, sub) {
+    if (!VIEW.work) workStart(phase, sub);
+    else { VIEW.work.phase = phase; VIEW.work.sub = sub; }
+    try { updateCapButton(viewState()); mgraphics.redraw(); } catch (e) { }
+}
+function workSettle(s) {
+    if (/^(Writing|Waiting|Sent|Calibrat)/.test(s)) return;      // still on the way
+    var w = VIEW.work; VIEW.work = null;
+    if (/^(Captured|Undone|Cancelled)/.test(s) || /skipped/.test(s)) return;
+    VIEW.flash = { kind: "failed", t: Date.now(), text: w && w.undo ? "Undo failed" : "Not captured", sub: s, btn: "NOT SAVED" };
+}
+// Live can freeze for a few seconds while it makes or removes a track, and the device can't redraw
+// meanwhile. So say what's about to happen first, give the display a moment to show it, then do it.
+var BEFORE_SLOW_MS = 150;
 
 // Tasks must stay referenced until they fire, or the v8 garbage collector can drop them.
 var liveTasks = {};
@@ -404,8 +429,17 @@ function undoLast(id) {
         for (var k = 0; k < ns; k++) if (getNum(new LiveAPI(L.trackPath + " clip_slots " + k), "has_clip")) clipsOnTrack++;
         if (L.created && getStr(t, "name") === L.trackName && clipsOnTrack === 1) {
             var m = /tracks (\d+)$/.exec(L.trackPath);
-            new LiveAPI("live_set").call("delete_track", +m[1]);
-            status("Undone: removed " + L.trackName);
+            workStart("Undoing", "Removing " + L.trackName + "  \u00b7  Live may pause for a few seconds", { undo: true });
+            later(BEFORE_SLOW_MS, function () {
+                try {
+                    var t2 = new LiveAPI(L.trackPath);
+                    if (getStr(t2, "name") !== L.trackName) { status("Undo failed: the track moved"); return; }
+                    new LiveAPI("live_set").call("delete_track", +m[1]);
+                    status("Undone: removed " + L.trackName);
+                    VIEW.flash = { kind: "undone", t: Date.now(), text: "Undone", sub: "Removed " + L.trackName };
+                } catch (e) { status("Undo failed: " + e); }
+            });
+            return;
         } else {
             new LiveAPI(L.slotPath).call("delete_clip");
             status("Undone: removed the clip from " + L.trackName);
@@ -483,6 +517,8 @@ function schedule(j) {
 function doCapture(j) {
     VIEW.pending = null; VIEW.pendingJob = null;
     if (ABORT[j.id]) return;
+    workStart("Saving " + plural(j.bars), IS_MIDI ? "Collecting notes" : "Writing audio",
+              { S: j.E - j.bars * j.barLen, E: j.E });
     try {
         doCaptureInner(j);
     } catch (e) {
@@ -674,9 +710,10 @@ function isMyKind(t) { return IS_MIDI ? isMidiTrack(t) : isAudioTrack(t); }
 // a playback layer of this device's input: same kind of track, input set to No Input
 function isLayer(t) { return isMyKind(t) && hasNoInput(t); }
 
-function destTrack(src) {
+// dry: only say where the clip would go and whether a track has to be made ({ name, create })
+function destTrack(src, dry) {
     var mode = DEST_NAMES[P.dest];
-    if (mode === "this" || src.index < 0) return src;
+    if (mode === "this" || src.index < 0) return dry ? { name: src.name, create: false } : src;
     var song = new LiveAPI("live_set");
     var count = song.getcount("tracks");
     // The block of playback tracks (audio, input = No Input) directly to the right of this track
@@ -690,9 +727,10 @@ function destTrack(src) {
         if (!isLayer(tr)) break;
         layers++;
         if (mode === "free" && getNum(tr, "playing_slot_index") < 0 && getNum(tr, "fired_slot_index") < 0)
-            return { path: p, index: i, name: getStr(tr, "name"), api: tr };
+            return dry ? { name: getStr(tr, "name"), create: false } : { path: p, index: i, name: getStr(tr, "name"), api: tr };
         if (!empty && mode !== "free" && isEmptyLayer(tr, mode === "newfx")) empty = { path: p, index: i, name: getStr(tr, "name"), api: tr };
     }
+    if (dry) return empty ? { name: empty.name, create: false } : { name: src.name + " L" + (layers + 1), create: true };
     if (empty) {
         try { if (getNum(empty.api, "current_monitoring_state") !== 1) empty.api.set("current_monitoring_state", 1); } catch (e) { }  // Auto: plays its clips
         return empty;
@@ -700,6 +738,20 @@ function destTrack(src) {
     var name = src.name + " L" + (layers + 1);
     if (mode === "newfx") return newFxLayer(src, name);
     return newLayer(src, name, src.index + layers + 1);
+}
+
+// Say where the clip is going. If Live has to make a track for it, show that and come back a moment
+// later (returns true: the caller stops and `again` runs then).
+function announceDest(src, meta, again) {
+    meta.planned = true;
+    var plan;
+    try { plan = destTrack(src, true); } catch (e) { return false; }
+    if (!plan.create) { workPhase("Saving " + plural(meta.bars), "\u2192 " + plan.name); return false; }
+    workPhase("Making a new layer", plan.name + "  \u00b7  Live may pause for a few seconds");
+    later(BEFORE_SLOW_MS, function () {
+        try { again(); } catch (e) { status("Error placing clip: " + e); log(e && e.stack ? e.stack : e); }
+    });
+    return true;
 }
 
 // A layer with no clips at all, of the right make: with plugins for "New layer + FX" and for MIDI
@@ -807,6 +859,7 @@ function placeClip(path, markers, meta) {
     if (ABORT[meta.job]) { status("Cancelled"); return; }
     var src = sourceTrack();
     if (!src.path) { status("Device must be on a track"); return; }
+    if (!meta.planned && announceDest(src, meta, function () { placeClip(path, markers, meta); })) return;
     var prevSel = new LiveAPI("live_set view selected_track");
     var prevSelId = +prevSel.id;
     var nTracks = new LiveAPI("live_set").getcount("tracks");
@@ -1138,7 +1191,13 @@ function viewState() {
     if (!VIEW.ok) return { big: "Starting", small: VIEW.status || "" , btn: "CAPTURE" };
     if (P.group === 2 && VIEW.selMine === false && !VIEW.pending)
         return { big: "Inactive", small: "Track not selected (Link: Sel)", btn: "CAPTURE " + P.bars, inactive: true };
-    if (VIEW.flash && now - VIEW.flash.t < 2500)
+    if (VIEW.work && now - VIEW.work.t > 45000) VIEW.work = null;      // never stay stuck
+    if (VIEW.work) {
+        var dots = ["", ".", "..", "..."][Math.floor(now / 350) % 4];
+        return { big: VIEW.work.phase + dots, small: VIEW.work.sub, btn: VIEW.work.undo ? "UNDOING\u2026" : "SAVING\u2026", working: true };
+    }
+    var flashMs = VIEW.flash && VIEW.flash.kind === "failed" ? 5000 : 3000;
+    if (VIEW.flash && now - VIEW.flash.t < flashMs)
         return { big: (VIEW.flash.kind === "captured" ? "\u2713 " : "") + VIEW.flash.text, small: VIEW.flash.sub || VIEW.status, btn: VIEW.flash.btn || (VIEW.flash.kind === "captured" ? "\u2713 DONE" : "UNDONE"), flash: VIEW.flash.kind };
     if (VIEW.pending) {
         var left = Math.max(0, VIEW.pending.E - VIEW.now);
@@ -1173,7 +1232,7 @@ function paint() {
 
     // header readout: big state line + one small line
     g.select_font_face(FONT_B); g.set_font_size(15);
-    rgba(st.waiting || st.flash === "captured" ? C.acc : C.text);
+    rgba(st.waiting || st.working || st.flash === "captured" ? C.acc : C.text);
     g.move_to(8, 17); g.show_text(st.big);
     g.select_font_face(FONT); g.set_font_size(9.5);
     var small = String(st.small || "");
@@ -1189,11 +1248,19 @@ function paint() {
     var SEL = VIEW.sel, hov = SEL || VIEW.drag ? null : hoverTarget(left, ppb);
 
     // the region a press would take (or the selection, or the waiting capture)
-    var regS = SEL ? SEL.S : hov ? hov.S : VIEW.pending ? VIEW.pending.S : S;
-    var regE = SEL ? SEL.E : VIEW.pending ? VIEW.pending.E : E;
-    var regC = SEL ? C.alt : C.acc;
+    var W0 = VIEW.work && VIEW.work.S !== undefined ? VIEW.work : null;   // being saved right now
+    var regS = W0 ? W0.S : SEL ? SEL.S : hov ? hov.S : VIEW.pending ? VIEW.pending.S : S;
+    var regE = W0 ? W0.E : SEL ? SEL.E : VIEW.pending ? VIEW.pending.E : E;
+    var regC = SEL && !W0 ? C.alt : C.acc;
     var regA = SEL ? 0.28 : VIEW.pending ? 0.18 + 0.10 * Math.sin(Date.now() / 120) : hov ? 0.24 : 0.16;
     if (!st.inactive) { rgba(regC, regA); g.rectangle(X(regS), top, Math.max(0, X(regE) - X(regS)), bot - top); g.fill(); }
+    if (W0 || st.working) {
+        // indeterminate progress: a band sweeping through the region being saved, and a bar along the top
+        var x0 = W0 ? X(regS) : 0, x1 = W0 ? X(regE) : W, span = Math.max(1, x1 - x0), ph = (Date.now() % 1100) / 1100;
+        var bw = Math.max(12, span * 0.22), bx = x0 - bw + ph * (span + bw);
+        rgba(C.acc, 0.30); g.rectangle(Math.max(x0, bx), top, Math.max(0, Math.min(x1, bx + bw) - Math.max(x0, bx)), bot - top); g.fill();
+        rgba(C.acc, 0.9); g.rectangle(Math.max(0, (ph * (W + 60)) - 60), HEAD, 60, 2); g.fill();
+    }
     if (st.flash === "captured" && VIEW.last) {
         var f = 1 - (Date.now() - VIEW.flash.t) / 1600;
         rgba(C.acc, 0.45 * f); g.rectangle(X(VIEW.last.S), top, X(VIEW.last.E) - X(VIEW.last.S), bot - top); g.fill();
@@ -1674,6 +1741,7 @@ function placeNotes(notes, meta) {
     if (ABORT[meta.job]) { status("Cancelled"); return; }
     var src = sourceTrack();
     if (!src.path) { status("Device must be on a track"); return; }
+    if (!meta.planned && announceDest(src, meta, function () { placeNotes(notes, meta); })) return;
     var prevSelId = +new LiveAPI("live_set view selected_track").id;
     var nTracks = new LiveAPI("live_set").getcount("tracks");
     var wasArmed = getNum(src.api, "arm");
