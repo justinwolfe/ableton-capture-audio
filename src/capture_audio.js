@@ -685,7 +685,7 @@ var chainCache = { t: 0, v: 0 };
 function latencyBeats(info, cached) {
     var autoSamps = 0;
     if (IS_MIDI) autoSamps = 0;
-    else if (cached && Date.now() - chainCache.t < 2000) autoSamps = chainCache.v;
+    else if (cached && Date.now() - chainCache.t < 5000) autoSamps = chainCache.v;
     else { try { autoSamps = chainLatencySamples(); } catch (e) { } chainCache = { t: Date.now(), v: autoSamps }; }
     return (P.latencyMs / 1000 + autoSamps / sr) * info.tempo / 60;
 }
@@ -1093,70 +1093,127 @@ function startView() {
     if (viewTask) return;
     viewSong = new LiveAPI("live_set");
     viewTask = new Task(viewFrame, JSTHIS);
-    viewTask.interval = 40;             // ~25 fps
+    viewTask.interval = 40;             // the clock ticks at 25 fps; frames are skipped when there's nothing to show
     viewTask.repeat();
 }
 
-function viewFrame() {
-    try { updatePeaks(); } catch (e) { }
-    try { updateCapButton(viewState()); } catch (e) { }
-    mgraphics.redraw();
+// ---- song state. Live tells us when tempo, time signature, play state or the selected track change
+// (observers), instead of the display asking 25 times a second. Song position comes from our own beat
+// clock (the ring's beat channel); Live's current_song_time is only read about once a second, and right
+// away when the transport starts/stops or the position jumps, as the reference for unwrapping it.
+var SONG = { ok: false, tempo: 120, num: 4, den: 4, playing: false, cst: 0, cstT: 0, resync: true, selDirty: true, obs: [] };
+function songObservers() {
+    if (SONG.ok) return true;
+    if (!viewSong || +viewSong.id === 0) { viewSong = new LiveAPI("live_set"); if (+viewSong.id === 0) return false; }
+    SONG.tempo = getNum(viewSong, "tempo");
+    SONG.num = getNum(viewSong, "signature_numerator") || 4;
+    SONG.den = getNum(viewSong, "signature_denominator") || 4;
+    SONG.playing = getNum(viewSong, "is_playing") ? true : false;
+    var watch = function (path, prop, fn) {
+        var o = new LiveAPI(function (args) {
+            try { var a = arr(args); if (a[0] === prop) fn(a[1], a); } catch (e) { }
+        }, path);
+        o.property = prop;
+        SONG.obs.push(o);               // keep a reference, or the observer is collected
+    };
+    watch("live_set", "tempo", function (v) { if (+v > 0) SONG.tempo = +v; });
+    watch("live_set", "signature_numerator", function (v) { if (+v > 0) SONG.num = +v; });
+    watch("live_set", "signature_denominator", function (v) { if (+v > 0) SONG.den = +v; });
+    watch("live_set", "is_playing", function (v) { SONG.playing = +v ? true : false; SONG.resync = true; });
+    watch("live_set view", "selected_track", function () { SONG.selDirty = true; });
+    SONG.ok = true;
+    return true;
+}
+function resyncSongTime() {
+    SONG.cst = getNum(viewSong, "current_song_time"); SONG.cstT = Date.now(); SONG.resync = false;
+}
+function songTimeRef() {               // estimate of current_song_time now, good to well within ±32 beats
+    return SONG.cst + (SONG.playing ? (Date.now() - SONG.cstT) * SONG.tempo / 60000 : 0);
 }
 
-function updatePeaks() {
+// ---- frame pacing. Max only paints the display while it's on screen, so a paint in the last 400 ms
+// means visible. Hidden: no display work at all (a 1 Hz check notices when it's shown again, and the
+// waveform is caught up from the recording). Visible: 25 fps while playing, busy or under the mouse,
+// 8 fps when stopped and idle.
+var lastPaintT = 0, lastFrameT = 0, lastInteractT = 0;
+function viewFrame() {
+    var now = Date.now();
+    var visible = now - lastPaintT < 400;
+    var busy = VIEW.work || VIEW.pending || VIEW.drag || (VIEW.flash && now - VIEW.flash.t < 5000) || now - lastInteractT < 1500;
+    var interval = !visible ? 1000 : (SONG.playing || busy) ? 40 : 120;
+    if (now - lastFrameT < interval - 5) return;
+    lastFrameT = now;
+    if (visible || IS_MIDI) { try { updatePeaks(visible); } catch (e) { } }   // MIDI: keep watching for position jumps
+    if (visible) { try { updateCapButton(viewState()); } catch (e) { } }
+    mgraphics.redraw();                // if we're on screen this paints (and marks us visible)
+}
+
+function updatePeaks(visible) {
     if (!RING || !sr) { VIEW.ok = false; return; }
-    // LiveAPI objects made before Live finished loading the device are dead (id 0): make a fresh one
-    if (!viewSong || +viewSong.id === 0) { viewSong = new LiveAPI("live_set"); if (+viewSong.id === 0) { VIEW.ok = false; return; } }
-    var info = {
-        tempo: getNum(viewSong, "tempo"),
-        cst: getNum(viewSong, "current_song_time"),
-        playing: getNum(viewSong, "is_playing") ? true : false
-    };
-    var num = getNum(viewSong, "signature_numerator") || 4, den = getNum(viewSong, "signature_denominator") || 4;
+    // LiveAPI objects made before Live finished loading the device are dead (id 0): observers start once it's alive
+    if (!songObservers()) { VIEW.ok = false; return; }
+    if (SONG.resync || Date.now() - SONG.cstT > 1000) resyncSongTime();
+    var info = { tempo: SONG.tempo, cst: songTimeRef(), playing: SONG.playing };
+    var num = SONG.num, den = SONG.den;
     if (info.playing && !VIEW.playing && VIEW.sel) VIEW.sel = null;   // a selection is for stopped/paused review
     VIEW.bl = num * 4 / den; VIEW.tempo = info.tempo; VIEW.playing = info.playing;
-    VIEW.cst = info.cst; VIEW.cstT = Date.now();
+    VIEW.cst = SONG.cst; VIEW.cstT = SONG.cstT;
     if (IS_MIDI) {
         var raw = rawNow();
         if (raw === null) { VIEW.ok = false; return; }
         watchJumps(raw, info.playing);
         VIEW.now = raw - latencyBeats(info, true);
         VIEW.E = predictEnd(VIEW.now, VIEW.bl, info.playing);
-        if (Date.now() - (VIEW.selT || 0) > 300) {
-            VIEW.selT = Date.now();
-            try { VIEW.selMine = P.group === 2 ? selectedIsMine() : true; } catch (e) { VIEW.selMine = true; }
-        }
+        updateSelMine();
         VIEW.ok = true;
         return;
     }
     var h = readHead();
     if (h === null) { VIEW.ok = false; return; }
     var F = frames();
-    if (readIdx === null || h - readIdx > sr * 2 || h < readIdx - F / 2) readIdx = h - Math.round(sr * 0.05);
-    if (h < readIdx) readIdx -= F;      // ring wrapped since last frame
-    var cnt = h - readIdx;
+    // Where we are now (newest sample). A jump in song position (relocating, looping) means the
+    // reference is stale: read Live's position again before unwrapping anything.
     var latB = latencyBeats(info, true);
+    var vNew = arr(RING.peek(3, mod(h - 1, F), 1))[0];
+    var rawNew = unwrap(vNew, info.cst);
+    if (VIEW.rawPrev !== undefined) {
+        var expect = info.playing ? (Date.now() - VIEW.rawPrevT) * info.tempo / 60000 : 0;
+        if (Math.abs(rawNew - VIEW.rawPrev - expect) > 2) { resyncSongTime(); info.cst = songTimeRef(); rawNew = unwrap(vNew, info.cst); readIdx = null; }
+    }
+    VIEW.rawPrev = rawNew; VIEW.rawPrevT = Date.now();
+    VIEW.now = rawNew - latB;
+    // waveform peaks: scan what's new. After being hidden (or at start) go back over the shown window,
+    // a few seconds of recording per frame, so the display fills in without a hiccup.
+    var winSamps = Math.round(WINDOW_BARS * VIEW.bl * 60 / Math.max(20, info.tempo) * sr);
+    if (readIdx === null || h - readIdx > winSamps || h < readIdx - F / 2) readIdx = h - Math.min(winSamps, F - sr);
+    if (h < readIdx) readIdx -= F;      // ring wrapped since last frame
+    var end = Math.min(h, readIdx + sr * 4);
+    var cnt = end - readIdx;
     if (cnt > 0) {
-        var a = readBack(1, h, cnt), b = readBack(2, h, cnt), p = readBack(3, h, cnt);
+        var a = readBack(1, end, cnt), b = readBack(2, end, cnt), p = readBack(3, end, cnt);
+        var ref = info.cst - (h - end) / sr * (info.playing ? info.tempo / 60 : 0);   // song time near these samples
         for (var i = 0; i < cnt; i++) {
-            var pos = unwrap(p[i], info.cst) - latB;
+            var pos = unwrap(p[i], ref) - latB;
             var key = Math.floor(pos * 16);
             var slot = mod(key, NB);
             var v = Math.max(Math.abs(a[i]), Math.abs(b[i]));
             if (peakKey[slot] !== key) { peakKey[slot] = key; peakVal[slot] = v; }
             else if (v > peakVal[slot]) peakVal[slot] = v;
         }
-        VIEW.now = unwrap(p[cnt - 1], info.cst) - latB;
-    } else if (!info.playing) {
-        VIEW.now = info.cst - latB;
     }
-    readIdx = h;
+    readIdx = end;
     VIEW.E = predictEnd(VIEW.now, VIEW.bl, info.playing);
-    if (Date.now() - (VIEW.selT || 0) > 300) {
-        VIEW.selT = Date.now();
-        try { VIEW.selMine = P.group === 2 ? selectedIsMine() : true; } catch (e) { VIEW.selMine = true; }
-    }
+    updateSelMine();
     VIEW.ok = true;
+}
+
+// "Link: Sel" dimming: worked out again when the selection changes (observer), or every 2 s
+// (tracks can be added or moved without the selection changing)
+function updateSelMine() {
+    if (P.group !== 2) { VIEW.selMine = true; return; }
+    if (!SONG.selDirty && Date.now() - (VIEW.selT || 0) < 2000) return;
+    SONG.selDirty = false; VIEW.selT = Date.now();
+    try { VIEW.selMine = selectedIsMine(); } catch (e) { VIEW.selMine = true; }
 }
 
 function rgba(c, a) { mgraphics.set_source_rgba(c[0], c[1], c[2], a === undefined ? (c[3] === undefined ? 1 : c[3]) : a); }
@@ -1166,7 +1223,13 @@ function tc(name, fb) {
     try { var c = max.getcolor(name); if (c && c.length >= 3 && !(c[0] === 0 && c[1] === 0 && c[2] === 0 && c[3] === 0)) return c; } catch (e) { }
     return fb;
 }
+var themeCache = null, themeT = 0;
 function themeColors() {
+    if (themeCache && Date.now() - themeT < 1000) return themeCache;     // theme changes show up within a second
+    themeT = Date.now();
+    return (themeCache = themeColorsNow());
+}
+function themeColorsNow() {
     return {
         bg: tc("live_lcd_bg", [0.10, 0.105, 0.11, 1]),
         text: tc("live_lcd_title", [0.86, 0.87, 0.88, 1]),
@@ -1228,7 +1291,23 @@ function updateCapButton(st) {
     if (st.btn !== capText) { capText = st.btn; outlet(0, "captext", "text", st.btn); outlet(0, "captext", "texton", st.btn); }
 }
 
+// longest prefix of s (plus "…") that fits in w pixels; remembered, since the same lines repeat every frame
+var fitCache = {}, fitCount = 0;
+function fitText(g, s, w) {
+    var key = w + "|" + s;
+    if (fitCache[key] !== undefined) return fitCache[key];
+    var out = s;
+    if (g.text_measure(s)[0] > w) {
+        var lo = 0, hi = s.length;                 // binary search instead of trimming 2 characters at a time
+        while (lo < hi) { var mid = (lo + hi + 1) >> 1; if (g.text_measure(s.slice(0, mid) + "\u2026")[0] <= w) lo = mid; else hi = mid - 1; }
+        out = s.slice(0, lo) + "\u2026";
+    }
+    if (++fitCount > 200) { fitCache = {}; fitCount = 0; }
+    return (fitCache[key] = out);
+}
+
 function paint() {
+    lastPaintT = Date.now();
     var r = JSTHIS.box.rect, W = r[2] - r[0], H = r[3] - r[1];
     var g = mgraphics, C = themeColors();
     var st = viewState();
@@ -1239,9 +1318,7 @@ function paint() {
     rgba(st.waiting || st.working || st.flash === "captured" ? C.acc : C.text);
     g.move_to(8, 17); g.show_text(st.big);
     g.select_font_face(FONT); g.set_font_size(9.5);
-    var small = String(st.small || "");
-    while (small.length > 4 && g.text_measure(small)[0] > W - 16) small = small.slice(0, -2);
-    if (small !== String(st.small || "")) small += "\u2026";
+    var small = fitText(g, String(st.small || ""), W - 16);
     rgba(C.text, 0.72); g.move_to(8, 30); g.show_text(small);
     if (!VIEW.ok) return;
 
@@ -1270,31 +1347,52 @@ function paint() {
         rgba(C.acc, 0.45 * f); g.rectangle(X(VIEW.last.S), top, X(VIEW.last.E) - X(VIEW.last.S), bot - top); g.fill();
     }
 
-    // grid + bar numbers (bottom)
+    // grid + bar numbers (bottom). Each kind of line is one path with one stroke: far fewer draw calls.
     g.set_line_width(1);
-    for (var b = Math.ceil(left); b <= right; b++) {
-        var x = Math.round(X(b)) + 0.5, isBar = Math.abs(b / bl - Math.round(b / bl)) < 1e-6;
-        if (!isBar && ppb < 9) continue;
-        rgba(C.text, isBar ? 0.22 : 0.08);
-        g.move_to(x, top); g.line_to(x, bot); g.stroke();
-        if (isBar) {
-            var bn = Math.round(b / bl) + 1;
-            if (ppb * bl > 24 || bn % 2 === 1) { g.set_font_size(8.5); rgba(C.text, 0.5); g.move_to(x + 2, H - 3); g.show_text(String(bn)); }
+    var barXs = [];
+    for (var pass = 0; pass < 2; pass++) {               // 0: beat lines, 1: bar lines
+        if (pass === 0 && ppb < 9) continue;
+        var any = false;
+        for (var b = Math.ceil(left); b <= right; b++) {
+            var isBar = Math.abs(b / bl - Math.round(b / bl)) < 1e-6;
+            if (isBar !== (pass === 1)) continue;
+            var x = Math.round(X(b)) + 0.5;
+            g.move_to(x, top); g.line_to(x, bot); any = true;
+            if (isBar) barXs.push([x, Math.round(b / bl) + 1]);
         }
+        if (any) { rgba(C.text, pass ? 0.22 : 0.08); g.stroke(); }
+    }
+    g.set_font_size(8.5); rgba(C.text, 0.5);
+    for (var bi = 0; bi < barXs.length; bi++) {
+        var bn = barXs[bi][1];
+        if (ppb * bl > 24 || bn % 2 === 1) { g.move_to(barXs[bi][0] + 2, H - 3); g.show_text(String(bn)); }
     }
 
     if (IS_MIDI) drawNotes(g, C, X, left, right, top, bot, regS, regE, st);
     // waveform: brighter inside the region
     var colW = Math.max(1, ppb / 16);
     var k0 = Math.floor(left * 16), k1 = IS_MIDI ? k0 - 1 : Math.floor(Math.min(VIEW.now, right) * 16);   // MIDI draws notes instead
+    // Peaks are kept per 1/16 beat, but at this zoom several fall on the same pixels: combine them into
+    // 2-pixel columns first (at most ~175 rectangles instead of ~1100 overlapping ones), then draw the
+    // columns outside / inside the region as one path each.
+    var PX = 2, ncol = Math.ceil(W / PX) + 1, colV = new Float32Array(ncol), colIn = new Uint8Array(ncol);
     for (var k = k0; k <= k1; k++) {
         var slot = mod(k, NB);
         if (peakKey[slot] !== k) continue;
-        var v = Math.min(1, Math.sqrt(peakVal[slot]) * 1.15);
-        if (v < 0.01) continue;
-        var inside = k / 16 >= regS && k / 16 < regE && !st.inactive;
-        rgba(C.wave, inside ? 1 : 0.42);
-        g.rectangle(X(k / 16), mid - v * amp, Math.max(1, colW - (colW > 2 ? 0.6 : 0)), Math.max(1, 2 * v * amp)); g.fill();
+        var ci = Math.floor(X(k / 16) / PX);
+        if (ci < 0 || ci >= ncol) continue;
+        if (peakVal[slot] > colV[ci]) colV[ci] = peakVal[slot];
+        if (k / 16 >= regS && k / 16 < regE && !st.inactive) colIn[ci] = 1;
+    }
+    for (var pass2 = 0; pass2 < 2; pass2++) {
+        var anyCol = false;
+        for (var c = 0; c < ncol; c++) {
+            if (colIn[c] !== pass2) continue;
+            var v = Math.min(1, Math.sqrt(colV[c]) * 1.15);
+            if (v < 0.01) continue;
+            g.rectangle(c * PX, mid - v * amp, PX, Math.max(1, 2 * v * amp)); anyCol = true;
+        }
+        if (anyCol) { rgba(C.wave, pass2 ? 1 : 0.42); g.fill(); }
     }
 
     // where each length would start: thin ticks along the top of the lane (current one taller, accent)
@@ -1364,7 +1462,7 @@ function viewGeom() {
 // (or its mapped pedal/key) or double-click the selection. Click empty space right of "now" to clear.
 // Selections are in song bars, so they stay put while the transport is stopped; starting the
 // transport clears them so a pedal press during playing never commits a stale selection.
-function onidle(x, y) { VIEW.hoverX = x; }
+function onidle(x, y) { VIEW.hoverX = x; lastInteractT = Date.now(); }
 function onidleout() { VIEW.hoverX = -1; }
 
 function beatAtX(x) { var gm = viewGeom(); return gm.left + x / gm.ppb; }
@@ -1397,6 +1495,7 @@ function selectionFromDrag(x0, x1) {
 }
 
 function onclick(x, y) {
+    lastInteractT = Date.now();
     if (!VIEW.ok) return;
     VIEW.drag = { x0: x, moved: false };
     var b = beatAtX(x);

@@ -1,6 +1,13 @@
 # Changelog
 
 ## 2026-12-20
+- **Performance** (measured on Guitar, then on all three tracks):
+  - Live's freeze when a track is created or deleted: **10–13.5 s → 0.3–0.4 s**. The freeze came from the devices' constant polling, not from the set. Device swaps no longer stall either.
+  - Calls into Live: 125/s per device → ~2/s. Tempo, time signature, play state and the selected track are now observed (`SONG`), song position comes from the device's beat clock, and `current_song_time` is read about once a second (immediately after a play/stop or a position jump).
+  - Hidden devices: ~40 ms/s of Live's main thread → ~0.1 ms/s (no display work; a 1 Hz check notices when shown, and the waveform catches up from the recording, 4 s of audio per frame).
+  - Visible, stopped: 8 fps (25 fps while playing, busy or under the mouse); ~50 → ~21 ms/s.
+  - Visible, playing: painting 2–8.4 ms → ~2 ms per frame (the waveform was 1,088 overlapping 1-px columns at this zoom; now combined into ≤175 2-px columns, one fill per colour), ~75 ms/s total.
+  - Theme colours cached for 1 s; the status line is fitted with a cached binary search; chain latency cached 5 s.
 - Fixed: with only a little audio after the loop, the last bar's warp marker didn't stick ("(warp check!)" in the status). Live refuses a marker that would make the stretch after it faster than 999 BPM, and its own end-of-file marker was still where Live guessed; `setWarpMarkers()` now moves that marker into place before pinning the bars. Validated on a 4-bar capture with 2-bar padding: markers −8 … 16 all pinned.
 - Performance review (measured on Guitar): display loop ~1.3 ms per frame at 25 fps = 125 calls into Live per second per device, whether or not the device is visible; painting 0.7–5 ms per frame while visible; a 4-bar capture took 0.39 s (copy 0.20 s, file 0.03 s, clip 0.15 s); ring buffer 86 MB per Capture Audio.
 - **Progress feedback**: while a clip is being made the button reads SAVING… and the readout says what's happening ("Saving 4 bars… / Writing audio", "→ Guitar L1"), with a band sweeping through the bars being saved. When Live has to make a track: "Making a new layer… · Live may pause for a few seconds", drawn *before* asking Live (150 ms head start, because Live's freeze also freezes the device's display). Undo of a layer track: UNDOING… the same way. Failures now say "Not captured" with the reason for 5 s instead of going quietly back to idle. Validated on Guitar: Writing audio → Making a new layer (Guitar L5) → ✓ Captured; Undoing → removed; fast path into Guitar L1 ✓ within ~1 s.
