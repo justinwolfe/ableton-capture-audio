@@ -55,7 +55,7 @@ The button text follows the state: **CAPTURE 4**, **WAIT · 3** (beats left), **
 |---|---|---|
 | **CAPTURE** | button | See above. Mappable ("Capture"). |
 | **1 bar … 16 bars** | buttons | One tap captures that many bars right away and makes it the CAPTURE length. Each is its own mappable parameter ("Capture 1" … "Capture 16"). |
-| **End** | **End: auto** / last bar / next bar | **Auto**: pressed in the first beat of a bar (or the first half of a short bar), the capture ends at the bar line you just passed; otherwise it waits for the next one. |
+| **End** | **End: auto** / last bar / next bar | **Auto** (phrase-aware, 2026-12-21): phrases of the capture's length counted from the song's bar 1. Pressed in the first half of a phrase → the phrase that just finished; second half → waits for the phrase you're in (`predictEnd(musical, bl, playing, nb)`). Stopped: never waits (first half → last phrase, otherwise the last bar line). Last bar / Next bar unchanged. |
 | **→ To** | This track / Free layer / **New layer** / New + FX | See *Destinations*. |
 | **Undo** | button | Same as double-tapping CAPTURE. Mappable ("Undo Capture"). |
 | **Setup** | toggle | Opens the setup page over the display (below). Not automatable. |

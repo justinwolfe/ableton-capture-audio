@@ -372,7 +372,7 @@ function pressed(v, nb) {
         var info = timing(), n = newest(info);
         if (n) {
             var musical = n.pos - latencyBeats(info);
-            Eauto = predictEnd(musical, info.barLen, info.playing);
+            Eauto = predictEnd(musical, info.barLen, info.playing, P.bars);
             Enow = Math.floor(musical / info.barLen + 1e-6) * info.barLen;
         }
     } catch (e) { }
@@ -467,13 +467,25 @@ function bang() { pressed(1); }
 function capture() { pressed(1); }
 
 // where a capture pressed now would end (beats), given the newest musical position
-function predictEnd(musical, bl, playing) {
+// Where a capture of nb bars, pressed at `musical`, ends.
+// Auto thinks in phrases of the capture's own length, counted from the song's bar 1 (4 bars: 1-4,
+// 5-8, 9-12 ...): pressed in the first half of a phrase, it takes the phrase that just finished (so a
+// press a bar or two late still gets the 4 bars you played); pressed in the second half, it waits for
+// the phrase you're in to finish. Last bar / Next bar: the bar line just passed / the next one.
+function predictEnd(musical, bl, playing, nb) {
     var lastLine = Math.floor(musical / bl + 1e-6) * bl;
     var mode = END_NAMES[P.endMode];
     var E;
     if (mode === "last") E = lastLine;
     else if (mode === "next") E = lastLine + bl;
-    else E = (musical - lastLine) <= Math.min(1, bl / 2) ? lastLine : lastLine + bl;
+    else {
+        var len = (nb || P.bars) * bl;
+        var lastPhrase = Math.floor(musical / len + 1e-6) * len;
+        var early = musical - lastPhrase <= len / 2 + 1e-6;
+        if (!playing) E = early ? lastPhrase : lastLine;        // stopped: never wait
+        else E = early && lastPhrase - len >= -1e-6 ? lastPhrase : lastPhrase + len;
+        if (E - len < -1e-6 && !playing) E = lastLine;           // before the first full phrase
+    }
     if (!playing && E > musical) E = lastLine;
     return E;
 }
@@ -487,8 +499,8 @@ function trigger(nbOverride, eOverride) {
     var latB = latencyBeats(info);
     var musical = n.pos - latB;
     var bl = info.barLen;
-    var E = eOverride !== undefined ? eOverride : predictEnd(musical, bl, info.playing);
     var nb = nbOverride || P.bars;
+    var E = eOverride !== undefined ? eOverride : predictEnd(musical, bl, info.playing, nb);
     var job = { origin: uid, id: uid + "_" + now36(), E: E, bars: nb, barLen: bl, mode: P.group, force: true };
     handledJobs[job.id] = 1;
     if (P.group > 0) messnamed(BUS, "job", job.origin, job.id, job.E, job.bars, job.barLen, P.group);
@@ -512,6 +524,7 @@ function job(origin, id, E, nb, bl, mode) {
 }
 
 function schedule(j) {
+    log("job: bars", j.bars, "ending at bar", Math.round(j.E / j.barLen) + 1, "(E beat", j.E, ")");
     if (waitTask) { waitTask.cancel(); waitTask = null; }
     var info = timing();
     var n = newest(info);
@@ -1179,7 +1192,7 @@ function updatePeaks(visible) {
         if (raw === null) { VIEW.ok = false; return; }
         watchJumps(raw, info.playing);
         VIEW.now = raw - latencyBeats(info, true);
-        VIEW.E = predictEnd(VIEW.now, VIEW.bl, info.playing);
+        VIEW.E = predictEnd(VIEW.now, VIEW.bl, info.playing, P.bars);
         updateSelMine();
         VIEW.ok = true;
         return;
@@ -1218,7 +1231,7 @@ function updatePeaks(visible) {
         }
     }
     readIdx = end;
-    VIEW.E = predictEnd(VIEW.now, VIEW.bl, info.playing);
+    VIEW.E = predictEnd(VIEW.now, VIEW.bl, info.playing, P.bars);
     updateSelMine();
     VIEW.ok = true;
 }
@@ -1284,10 +1297,11 @@ function viewState() {
         return { big: (VIEW.flash.kind === "captured" ? "\u2713 " : "") + VIEW.flash.text, small: VIEW.flash.sub || VIEW.status, btn: VIEW.flash.btn || (VIEW.flash.kind === "captured" ? "\u2713 DONE" : "UNDONE"), flash: VIEW.flash.kind };
     if (VIEW.pending) {
         var left = Math.max(0, VIEW.pending.E - VIEW.now);
-        var beats = Math.ceil(left - 1e-3);
-        return { big: "Waiting \u00b7 " + beats + (beats === 1 ? " beat" : " beats"),
+        var beats = Math.ceil(left - 1e-3), bars = Math.ceil(left / bl - 1e-3);
+        var howLong = beats <= bl ? beats + (beats === 1 ? " beat" : " beats") : bars + " bars";   // a phrase can be bars away
+        return { big: "Waiting \u00b7 " + howLong,
                  small: barRange(VIEW.pending.S, VIEW.pending.E, bl, true) + "  \u00b7  tap: now  \u00b7  double-tap: cancel",
-                 btn: "WAIT \u00b7 " + beats, waiting: true };
+                 btn: "WAIT \u00b7 " + (beats <= bl ? beats : bars + " BARS"), waiting: true };
     }
     if (VIEW.sel) {
         var sl = VIEW.sel;
@@ -1299,7 +1313,7 @@ function viewState() {
     var E = VIEW.E, S = E - P.bars * bl;
     var recent = VIEW.status && now - VIEW.statusT < 5000 && !(VIEW.flash && VIEW.statusT < VIEW.flash.t + 500);
     return { big: plural(P.bars) + "  " + barRange(S, E, bl, false).replace(/^bars? /, ""),
-             small: recent ? VIEW.status : "\u2192 " + destName() + (E > VIEW.now + 1e-6 ? "  \u00b7  ends at the next bar line" : ""),
+             small: recent ? VIEW.status : "\u2192 " + destName() + (E > VIEW.now + 1e-6 ? "  \u00b7  waits for bar " + barNo(E, bl) : ""),
              btn: "CAPTURE " + P.bars };
 }
 
@@ -1413,7 +1427,8 @@ function paint() {
 
     // where each length would start: thin ticks along the top of the lane (current one taller, accent)
     if (!SEL && !st.inactive) for (var q = 0; q < BAR_CHOICES.length; q++) {
-        var nb = BAR_CHOICES[q], sx = Math.round(X(E - nb * bl)) + 0.5;
+        // each length has its own phrase end with End: auto
+        var nb = BAR_CHOICES[q], sx = Math.round(X(predictEnd(VIEW.now, bl, VIEW.playing, nb) - nb * bl)) + 0.5;
         if (sx < 0) continue;
         var cur = nb === P.bars;
         rgba(cur ? C.acc : C.text, cur ? 1 : 0.45); g.set_line_width(cur ? 2 : 1);

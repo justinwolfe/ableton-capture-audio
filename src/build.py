@@ -229,8 +229,10 @@ toprepend(tb, "bars", 560)
 wire(rt, 5, tb, 0)
 
 # left column under CAPTURE: End, To, Undo (self-describing menus, no separate labels)
-END_INFO = ("Which bar line the capture ends on (the solid/dashed line in the display). Auto: pressed in the first beat "
-            "of a bar -> the line you just passed, otherwise it waits for the next one.")
+END_INFO = ("Which bar line the capture ends on (the solid/dashed line in the display). Auto thinks in phrases of the "
+            "capture's length from the song's bar 1 (4 bars: 1-4, 5-8 ...): pressed in the first half of a phrase it takes "
+            "the phrase that just finished, so a late press still gets what you played; in the second half it waits for the "
+            "phrase you're in. Last bar / Next bar: the bar line just passed / the next one.")
 te = box(None, maxclass="live.menu", rect=(700, 620, 88, 17), inl=1, outl=3, outtypes=["", "", "float"],
          fontsize=9.0, fontname=FONT, **ann("End", END_INFO), **pres((8, 98, 88, 17)),
          **param("End", "End", 2, enum=["End: auto", "End: last bar", "End: next bar"], initial=0, info=END_INFO))

@@ -178,15 +178,15 @@ b.r{color:var(--rec)}
 </style>
 <section class="band" id="end">
  <div class="wrap">
-  <h2>Auto knows whether you're done or nearly done</h2>
-  <p class="lede">Press in the first beat after a bar line and it assumes the phrase just finished. Press any later and it waits for the next bar line, so you can hit it during your last bar.</p>
+  <h2>Auto thinks in phrases, so you don't have to hit the line</h2>
+  <p class="lede">Auto counts phrases of the length you're capturing from bar 1 of the song (4 bars: 1–4, 5–8, 9–12…). Press anywhere in the first half of a phrase and it takes the phrase you just finished, so a press a bar or two late still gets exactly what you played. Press in the second half and it waits for the phrase you're in to end.</p>
   <div class="ends">
-   <div class="endcard"><h3>Pressed just after the bar line</h3>
-    <div class="bars"><div></div><div><span class="zone" style="left:0;width:25%;background:color-mix(in srgb,var(--rec) 22%,transparent)"></span><span class="press" style="left:12%"></span><span class="endm" style="left:0">ends here</span></div><div></div></div>
-    <p>Within one beat after the line: the capture ends on the line you just passed and is ready at once.</p></div>
-   <div class="endcard"><h3>Pressed during the last bar</h3>
-    <div class="bars"><div></div><div><span class="zone" style="left:25%;width:75%;background:color-mix(in srgb,var(--clip) 22%,transparent)"></span><span class="press" style="left:62%"></span></div><div><span class="endm" style="left:0">ends here</span></div></div>
-    <p>Anywhere later: it waits for the coming line ("Waiting for the bar line…") and captures the moment that bar finishes.</p></div>
+   <div class="endcard"><h3>Pressed after you finished</h3>
+    <div class="bars"><div></div><div><span class="zone" style="left:0;width:50%;background:color-mix(in srgb,var(--rec) 22%,transparent)"></span><span class="press" style="left:30%"></span><span class="endm" style="left:0">ends here</span></div><div></div></div>
+    <p>Up to halfway into the next phrase: the capture is the phrase that just ended, ready at once. For 4 bars that's up to 2 bars late.</p></div>
+   <div class="endcard"><h3>Pressed while you're still playing it</h3>
+    <div class="bars"><div></div><div><span class="zone" style="left:50%;width:50%;background:color-mix(in srgb,var(--clip) 22%,transparent)"></span><span class="press" style="left:72%"></span></div><div><span class="endm" style="left:0">ends here</span></div></div>
+    <p>In the second half: it waits for the phrase to end ("Waiting · 1 bar") and captures it the moment it finishes.</p></div>
    <div class="endcard"><h3>Last bar / Next bar</h3>
     <div class="bars"><div></div><div><span class="press" style="left:62%"></span><span class="endm" style="left:0">Last</span></div><div><span class="endm" style="left:0">Next</span></div></div>
     <p>Force one or the other if you like your timing fixed. Next bar never fires early; Last bar never waits.</p></div>
