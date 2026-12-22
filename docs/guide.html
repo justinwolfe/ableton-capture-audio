@@ -178,8 +178,8 @@ b.r{color:var(--rec)}
 </style>
 <section class="band" id="end">
  <div class="wrap">
-  <h2>Auto thinks in phrases, so you don't have to hit the line</h2>
-  <p class="lede">Auto counts phrases of the length you're capturing from bar 1 of the song (4 bars: 1–4, 5–8, 9–12…). Press anywhere in the first half of a phrase and it takes the phrase you just finished, so a press a bar or two late still gets exactly what you played. Press in the second half and it waits for the phrase you're in to end.</p>
+  <h2>End: auto thinks in phrases, so you don't have to hit the line</h2>
+  <p class="lede">End: auto counts phrases of the length you're capturing from bar 1 of the song (4 bars: 1–4, 5–8, 9–12…). Press anywhere in the first half of a phrase and it takes the phrase you just finished, so a press a bar or two late still gets exactly what you played. Press in the second half and it waits for the phrase you're in to end.</p>
   <div class="ends">
    <div class="endcard"><h3>Pressed after you finished</h3>
     <div class="bars"><div></div><div><span class="zone" style="left:0;width:50%;background:color-mix(in srgb,var(--rec) 22%,transparent)"></span><span class="press" style="left:30%"></span><span class="endm" style="left:0">ends here</span></div><div></div></div>
@@ -346,10 +346,10 @@ const sizer=new ResizeObserver(size);sizer.observe(cv);
 function capture(){
  if(st.pending)return;
  const n=st.bars,p=st.pos,last=Math.floor(p/BPB)*BPB;
- let E=st.end=='last'?last:st.end=='next'?last+BPB:(p-last<=1?last:last+BPB);
+ let E=st.end=='last'?last:st.end=='next'?last+BPB:(()=>{const len=n*BPB,ph=Math.floor(p/len)*len;return p-ph<=len/2&&ph>=len?ph:ph+len})();
  if(E-n*BPB<0){say(`Not enough history yet for ${n} bars. Let it play a little longer.`);return}
  st.pending={S:E-n*BPB,E,n};
- if(E>p)say(`Waiting for the bar line… (${n} bar${n>1?'s':''})`);
+ if(E>p)say(`Waiting for bar ${E/BPB+1}… (${n} bar${n>1?'s':''})`);
 }
 function land(){
  const {S,E,n}=st.pending;st.pending=null;
@@ -400,7 +400,7 @@ function tick(now){
 requestAnimationFrame(tick);
 // destinations
 const D=[
- ['New layer','default','The next empty layer track next to the input, or a fresh one when they're all used (routed into the same bus, colored like the input). Keep a few empty ones in your template and Live never has to stop to make a track.',[['Guitar','in'],['Guitar L1','l'],['Guitar L2','l'],['Guitar L3','new'],['Bass DI','in']]],
+ ['New layer','default','The next empty layer track next to the input, or a fresh one when they\'re all used (routed into the same bus, colored like the input). Keep a few empty ones in your template and Live never has to stop to make a track.',[['Guitar','in'],['Guitar L1','l'],['Guitar L2','l'],['Guitar L3','new'],['Bass DI','in']]],
  ['Free layer','','Reuses a layer that isn\'t playing anything. Makes a new one only if they\'re all busy.',[['Guitar','in'],['Guitar L1','l'],['Guitar L2','free'],['Bass DI','in']]],
  ['New layer + FX','','A copy of the input track with all its plugins, playing back your take. Put the device first to capture dry and re-amp later.',[['Guitar','in'],['Guitar L1','newfx'],['Bass DI','in']]],
  ['This track','','Puts the clip on the input track itself. Mostly for one-offs: the input stays on monitor In, so you won\'t hear the clip there.',[['Guitar','inclip'],['Bass DI','in']]]
