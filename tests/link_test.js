@@ -1,0 +1,32 @@
+// Link: Auto across devices, on the simulated bus. The capture itself is faked (who "plays" is set per device).
+const H = require('./harness.js');
+let bad = 0; const ok = (c, m) => { if (!c) bad++; console.log(c ? 'ok   ' : 'WRONG', m); };
+const base = { 'Latency': 56.76, 'Link mode': 3, 'Launch': 1, 'Snap': 1, 'Padding': 2, 'Shared setup': 1 };
+const mk = (n, k) => { const d = H.makeDevice(n, k, k === 'midi' ? Object.assign({}, base, { Latency: 0 }) : Object.assign({ Monitor: 0 }, base)); const c = d.ctx;
+  d.clips = []; d.undone = [];
+  c.timing = () => ({ tempo: 120, cst: 40, playing: true, barLen: 4, quant: 0 }); c.newest = () => ({ pos: 41, v: 0, idx: 0 });
+  c.keepListening = () => {}; c.latencyBeats = () => 0; c.sr = 48000; c.RING = {}; c.sourceTrack = () => ({ name: n, index: 0, path: 'x' });
+  c.selectedIsMine = () => n === 'Guitar'; c.selectedHasDevice = () => true;
+  c.doCaptureInner = j => { if (j.mode === 3 && !j.force) { c.tellVerdict(j.id, d.plays ? 1 : 0); if (!d.plays) { c.status('Not playing here, skipped'); return; } }
+    d.clips.push(j.id); c.LAST = { job: j.id }; c.tellVerdict(j.id, 2, n + ' L1'); c.status('Captured'); };
+  c.undoLast = id => { d.undone.push(id); d.clips = d.clips.filter(x => x !== id); c.LAST = null; };
+  H.load(d); return d; };
+const gtr = mk('Guitar', 'audio'), voc = mk('Vocal', 'audio'), bass = mk('Bass', 'audio'), k1 = mk('Keys 1', 'midi'), k2 = mk('Keys 2', 'midi');
+const all = [gtr, voc, bass, k1, k2]; let T = 3000; const go = ms => { T += ms; H.run(T); }; go(0);
+const who = () => all.filter(d => d.clips.length).map(d => d.name).join(',');
+const play = (...on) => all.forEach(d => { d.plays = on.includes(d); });
+ok(all.every(d => d.ctx.P.group === 3), 'everyone is on Auto');
+play(k1); gtr.ctx.trigger(4, 40); go(300);
+ok(who() === 'Keys 1', 'only the keyboard played, pressed on Guitar -> ' + who());
+ok(/Keys 1 L1/.test(gtr.ctx.VIEW.flash.sub) && gtr.ctx.VIEW.flash.kind === 'captured', 'Guitar says: ' + gtr.ctx.VIEW.flash.sub);
+gtr.ctx.takeBack(); go(300); ok(who() === '', 'Undo on Guitar removes the keyboard clip'); 
+play(gtr, voc); bass.ctx.trigger(4, 40); go(300); ok(who() === 'Guitar,Vocal', 'singing + guitar -> ' + who());
+ok(/Guitar L1, Vocal L1/.test(k2.ctx.VIEW.flash.sub), 'Keys 2 says: ' + k2.ctx.VIEW.flash.sub);
+play(); gtr.ctx.trigger(4, 40); go(2000); ok(gtr.ctx.VIEW.flash.text === 'Nobody was playing', 'nobody -> ' + gtr.ctx.VIEW.flash.text);
+gtr.ctx.takeBack(); go(300); ok(who() === 'Guitar,Vocal' && gtr.ctx.VIEW.flash.text === 'Nothing to undo', 'Undo after an empty press leaves the earlier takes alone');
+k1.ctx.trigger(2, 40, true); go(300); ok(who() === 'Guitar,Vocal,Keys 1', 'bars picked by hand on Keys 1 -> just Keys 1, even if quiet');
+all.forEach(d => { d.clips = []; });
+H.user(gtr, 'Link mode', 1); go(500); play(); voc.ctx.trigger(4, 40); go(300); ok(all.every(d => d.ctx.P.group === 1), 'back to All (shared)');
+H.user(gtr, 'Link mode', 2); go(500); all.forEach(d => { d.clips = []; }); voc.ctx.trigger(4, 40); go(300); ok(who() === 'Guitar', 'Sel -> ' + who());
+voc.ctx.takeBack(); go(300); ok(who() === '', 'Sel: Undo on Vocal undoes the clip on Guitar');
+process.exit(bad ? 1 : 0);

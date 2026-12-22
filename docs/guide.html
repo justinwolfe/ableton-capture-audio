@@ -159,7 +159,7 @@ b.r{color:var(--rec)}
 <section class="band" id="link">
  <div class="wrap">
   <h2>Link decides which tracks a press captures</h2>
-  <p class="lede">Leave the device on every input and choose per session. Whichever device's button or mapping you press, the Link setting decides where the capture happens. All and Sel are shared: switch one device and every linked device follows.</p>
+  <p class="lede">Leave the device on every input and choose per session. Whichever device's button or mapping you press, the Link setting decides where the capture happens. The setting is shared: switch one device and every linked device follows.</p>
   <div class="links" id="linkGrid"></div>
  </div>
 </section>
@@ -408,6 +408,7 @@ const D=[
 $('#destGrid').innerHTML=D.map(([t,tag,p,trs])=>`<div class="dest"><h3>${t}${tag?`<small>${tag}</small>`:''}</h3><div class="mix">${trs.map(([n,k])=>`<div class="tr ${k.startsWith('in')?'in':''} ${k.startsWith('new')||k=='free'||k=='inclip'?'new':''}"><div class="hd">${n}</div>${k=='in'?'<div class="sl"></div><div class="sl"></div>':k=='inclip'?'<div class="cl"></div><div class="sl"></div>':'<div class="cl"></div><div class="sl"></div>'}</div>`).join('')}</div><p>${p}</p></div>`).join('');
 // link modes
 $('#linkGrid').innerHTML=[
+ ['Auto','','Just play. Every linked track that had something on it gets a layer; idle ones are left out, even if they hum or pick up some bleed. Each track learns what its own silence sounds like. If it leaves out something you wanted, drag over those bars on that track and press CAPTURE.',[['Vocal',0,1],['Guitar',0,1],['Bass DI',0,0],['Keys',0,0]]],
  ['All','default','A band take: every linked track you played on gets its layer at the same bar lines. Tracks that were silent are skipped.',[['Vocal',0,1],['Guitar',1,1],['Bass DI',0,1]]],
  ['Sel','','Just you and one instrument: only the selected track captures, wherever the press came from. Selecting one of its layers counts too.',[['Vocal',0,0],['Guitar',1,1],['Bass DI',0,0]]],
  ['Off','','A device set to Off ignores everyone else and only captures from its own buttons.',[['Vocal',0,0],['Guitar',0,0],['Bass DI',0,1]]]

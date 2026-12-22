@@ -7,7 +7,7 @@ Capture Audio is a Max for Live audio effect for Ableton Live 12 that does for a
 - **One-tap length buttons** (each can be mapped separately) and a **CAPTURE** button that repeats your last length. On one footswitch: tap to capture, tap again to capture now, double-tap to take it back.
 - **Set once, override where needed:** Setup-page settings are shared by all Capture devices in the set; any track can switch a setting to Own.
 - **Looks and reads like a stock Live device:** theme colours, Ableton Sans, a big state readout ("Waiting · 3 beats", "✓ Captured 4 bars"), rarely-touched settings behind **Setup**, Info View text on every control and Push banks.
-- **Link: All / Sel / Off:** capture every linked input at once, only the selected track, or just this device.
+- **Link: Auto / All / Sel / Off:** capture whichever tracks were actually playing, every linked input, only the selected track, or just this device.
 - **New layer** tracks are created next to the input automatically: playback-only, routed and coloured like their input.
 - **Monitor via Live or Interface:** it captures whether or not the track is armed, and can stay silent when you use direct monitoring.
 - **Latency compensation:** your interface's round trip, measured with **one-click Calibrate** on each computer, plus any plugins before the device, which it reads from Live automatically.

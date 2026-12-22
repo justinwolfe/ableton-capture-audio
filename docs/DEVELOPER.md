@@ -66,7 +66,7 @@ The button text follows the state: **CAPTURE 4**, **WAIT · 3** (beats left), **
 |---|---|---|
 | **Latency** + **Calibrate** | ms (default 56.75) / button | Interface round trip. **Calibrate** measures it (see *One-click calibration*). Plugins before the device are added automatically. Don't use Live's "Overall Latency" readout. |
 | **Monitor via** | **Live** / Interface | Interface: the device passes silence (direct monitoring); it still captures. |
-| **Link** | Off / **All** / Sel | Off: only this device. All: any press captures every linked track. Sel: only the selected track (or the input owning a selected layer). Shared by every linked device. |
+| **Link** | Off / **All** / Sel / Auto | Auto: every linked track that was playing (see *Link: Auto*).  Off: only this device. All: any press captures every linked track. Sel: only the selected track (or the input owning a selected layer). Shared by every linked device. |
 | **Launch** | **On** / Off | Start the new clip in time, entering at the right bar. |
 | **Snap** | Off / **Nearest** / Up / Down | Rounds timeline selections to 1, 2, 4, 8 or 16 bars. Nearest: ties round up (3→4, 6→8). Up: 5→8. Down: 3→2. |
 
@@ -80,6 +80,17 @@ Setup-page settings are shared by all Capture devices in the set unless a track 
 - Switching Own → All asks the others and takes the majority shared value.
 - `tests/harness.js` runs copies of the script in Node with stubbed Max/Live globals and a simulated bus; `node tests/test.js src/capture_audio.js` prints 10 scenarios (upgrade, sharing, Own, back to All, calibration, new device, MIDI, reopen). Run it after touching this code.
 - Updating a device by deleting and re-adding it loses its MIDI mappings; saving and reopening the set loads the new version and keeps them.
+
+### Link: Auto (2026-12-21)
+Mode 3 of the `job` message. Every linked device, the pressed one included (`force: false`), decides for itself:
+- **Capture Notes:** at least one note starting in the window.
+- **Capture Audio:** `judgeLevels(levels, 0.1, floor)` on the window's RMS per 100 ms (louder channel). Playing = 0.5 s or more above `thr` (or 0.1 s above `thr` + 12 dB for single hits), where `thr = max(floor + 8 dB, -42 dB)`. Not playing: a curve that stays within 2.5 dB (hum), or a note from before the window that only rings out into it.
+- **Floor:** 2nd percentile of the last 5 minutes of RMS. The patch measures it (`average~ 4800 rms` → `maximum~` → `snapshot~ 100` → `lev`), so it costs ~10 tiny messages a second. Capped at -30 dB until there's a minute of history. If a gain knob is turned up, it takes up to 5 minutes to forget the old floor; -42 dB and the hum rule cover the meantime.
+- Why -42 dB: guitar bleed in the vocal mic peaks around -40 dB but never stays there; a voice at the mic is around -21 dB. Why the floor: Guitar Rig's idle noise on Bass DI is a steady -38 dB, louder than that bleed. Real playing had 4.3 s or more above the threshold, bleed and idle 0.3 s or less.
+- **Verdicts:** `verdict <job> <device> <0 skipped | 1 capturing | 2 placed> <name>` goes to everyone (30 ms later, so all devices know the job first). `JOB` keeps them; the flash lists the tracks. No positive answer within 1.5 s → "Nobody was playing".
+- A timeline selection in Auto is captured on that device only (`trigger(n, E, true)`).
+- Devices built before this treat mode 3 like All, so every device in the set should be updated (reopen the set).
+- To test in a set with live devices, build a copy with `capaudio_bus` renamed in both source files: it can't trigger the user's tracks.
 
 ### The display
 - **Performance model** (2026-12-20): `viewFrame()` ticks at 25 fps but skips frames: visible = painted in the last 400 ms (Max only paints on-screen UI); hidden → 1 Hz, no display work (MIDI still runs `updatePeaks` for jump detection); visible + stopped + idle → 8 fps. Song state comes from LiveAPI observers in `songObservers()` (keep references in `SONG.obs`); `songTimeRef()` estimates `current_song_time` between 1 Hz resyncs; `updatePeaks()` resyncs at once when the beat clock jumps by more than 2 beats from where it should be. Peaks catch up from `readIdx` in 4-second chunks per frame. The waveform is drawn as ≤175 2-px columns. Measure with an instrumented copy (count `getNum`/`getStr` calls, time `viewFrame` and `paint`, log every 10 s): the numbers above came from that. Polling Live from a device is what made track creation freeze for 10+ s, so keep per-frame LiveAPI calls at zero.

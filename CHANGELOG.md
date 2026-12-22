@@ -1,6 +1,10 @@
 # Changelog
 
 ## 2026-12-21
+- **Link: Auto**: one press captures every linked track that was actually playing in those bars. Audio is judged against the track's own learned noise floor (hum, hiss and mic bleed are left out); MIDI tracks count if they have notes. Whichever device you look at says which tracks were captured, or "Nobody was playing". Bars picked by hand in Auto are captured on that track only, whatever the level. Badge: "Auto: playing" / "Auto: quiet".
+- **Undo follows the last press**, not just this device's own last clip: with Sel or Auto, Undo or a double-tap on the mapped device takes back the clips other tracks made. Before, it could undo an older clip on the pressed device.
+- Setup page: Link row spans both columns, its All/Own switch lines up with the others. All/Own switch checked on screen.
+- Validated in Live on isolated test tracks (real idle bass, guitar and mic inputs, a guitar take as the player, a MIDI clip as the keyboard), and on 65 earlier captures (`tests/auto_test.js`, `tests/levels.json`); device-to-device logic in `tests/link_test.js`.
 - **End: auto thinks in phrases**: phrases of the capture's own length from the song's bar 1 (4 bars: 1–4, 5–8 …). Pressed in the first half of a phrase it takes the phrase that just finished; in the second half it waits for the phrase you're in. Before, it allowed only one beat of lateness, so a press a bar late gave 3 bars of playing and 1 of silence. Stopped transport never waits. The readout says "waits for bar N" and counts down in bars when it's more than a bar away; the length ticks show each length's own window. Validated in Live (4 bars, 122 BPM): presses at bar 9.27 and 10.5 → bars 5–8; at 11.27 → waited, bars 9–12. `tests/end_test.js` covers the rule.
 
 ## 2026-12-20

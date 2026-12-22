@@ -223,7 +223,7 @@ function snapBars(n, mode) {
 // All/Sel is one setting shared by every linked device: changing it on one changes it on the others.
 var GROUP_NAMES = ["off", "all", "selected"];
 function link(v) {
-    v = clampInt(v, 0, 2);
+    v = clampInt(v, 0, 3);                  // 0 off, 1 all, 2 selected track, 3 auto (whoever was playing)
     if (v === P.group) return;
     P.group = v;
     shareChanged("link", v);
@@ -397,22 +397,42 @@ function takeBack() {
         VIEW.flash = { kind: "undone", t: Date.now(), text: "Cancelled", sub: "Nothing was captured", btn: "CANCELLED" };
         return;
     }
-    if (!LAST) { status("Nothing to undo"); return; }
-    var id2 = LAST.job;
+    // The last capture may have been made by other tracks only (Link: Sel or Auto), so go by the last
+    // press this device knows about, and let whichever devices captured for it undo theirs.
+    var id2 = JOB && !JOB.undone ? JOB.id : LAST ? LAST.job : null;
+    if (!id2) { status("Nothing to undo"); return; }
+    if (JOB && JOB.id === id2) JOB.undone = true;
+    var mine = LAST && LAST.job === id2;
     ABORT[id2] = 1;                     // in case its clip isn't placed yet
-    undoLast(id2);
+    if (!mine && JOB && JOB.id === id2 && (JOB.mode === 0 || (JOB.mode === 3 && !autoNames(1)))) {
+        status("Nothing to undo: the last press captured nothing, skipped");
+        VIEW.flash = { kind: "failed", t: Date.now(), text: "Nothing to undo", sub: "The last press captured nothing", btn: "NOTHING" };
+        return;
+    }
+    if (mine) undoLast(id2);
     messnamed(BUS, "undojob", uid, id2);
+    if (!mine) {
+        var who = autoNames(2);
+        status("Undone on the tracks that captured");
+        VIEW.flash = { kind: "undone", t: Date.now(), text: "Undone", sub: who ? "Removed " + who : "On the tracks that captured" };
+    }
 }
 
 function cancelJob(id) {
     if (VIEW.pendingJob && VIEW.pendingJob.id === id) {
         if (waitTask) { waitTask.cancel(); waitTask = null; }
         VIEW.pending = null; VIEW.pendingJob = null;
+        if (JOB && JOB.id === id) JOB.undone = true;
     }
     ABORT[id] = 1;
 }
 function canceljob(origin, id) { if (origin !== uid) cancelJob(id); }
-function undojob(origin, id) { if (origin !== uid) { ABORT[id] = 1; if (LAST && LAST.job === id) undoLast(id); } }
+function undojob(origin, id) {
+    if (origin === uid) return;
+    if (JOB && JOB.id === id) JOB.undone = true;
+    cancelJob(id);
+    if (LAST && LAST.job === id) undoLast(id);
+}
 
 // tap while waiting: don't wait, end at the bar line that already passed
 function captureNow(Eat) {
@@ -490,7 +510,7 @@ function predictEnd(musical, bl, playing, nb) {
     return E;
 }
 
-function trigger(nbOverride, eOverride) {
+function trigger(nbOverride, eOverride, onlyHere) {
     if (!deviceReady || !sr || !RING) { status("Not ready (is Live's audio engine on?)"); return; }
     keepListening();
     var info = timing();
@@ -501,9 +521,11 @@ function trigger(nbOverride, eOverride) {
     var bl = info.barLen;
     var nb = nbOverride || P.bars;
     var E = eOverride !== undefined ? eOverride : predictEnd(musical, bl, info.playing, nb);
-    var job = { origin: uid, id: uid + "_" + now36(), E: E, bars: nb, barLen: bl, mode: P.group, force: true };
+    var job = { origin: uid, id: uid + "_" + now36(), E: E, bars: nb, barLen: bl, mode: P.group, force: P.group !== 3 };
+    if (P.group === 3 && onlyHere) { job.mode = 0; job.force = true; }     // bars picked by hand: just this track
     handledJobs[job.id] = 1;
-    if (P.group > 0) messnamed(BUS, "job", job.origin, job.id, job.E, job.bars, job.barLen, P.group);
+    noteJob(job.id, job.mode, nb);
+    if (job.mode > 0) messnamed(BUS, "job", job.origin, job.id, job.E, job.bars, job.barLen, P.group);
     if (P.group === 2 && !selectedIsMine()) {
         status(selectedHasDevice() ? "Sent to the selected track" : "Selected track has no capture device (Link: Sel)");
         return;
@@ -518,6 +540,7 @@ function job(origin, id, E, nb, bl, mode) {
     if (origin === uid || handledJobs[id]) return;
     if (P.group === 0) return;
     mode = mode === undefined ? 1 : +mode;
+    noteJob(id, mode, +nb);
     if (mode === 2 && !selectedIsMine()) return;
     handledJobs[id] = 1;
     schedule({ origin: origin, id: id, E: +E, bars: +nb, barLen: +bl, mode: mode, force: mode === 2 });
@@ -629,6 +652,13 @@ function doCaptureInner(j) {
     // padding after: what has already been recorded past the end line, up to the same length
     var postSamps = Math.max(0, Math.min(Math.round(padBars * j.barLen * 60 / info.tempo * sr), n.idx + 1 - endIdx));
     var len = endIdx + postSamps - startIdx;
+
+    if (j.mode === 3 && !j.force) {
+        var J = judgeLevels(windowLevels(winStart, endIdx), 0.1, learnedFloor());
+        log("auto:", J.on ? "capture" : "skip", J.why, "floor", J.floor.toFixed(1), "thr", J.thr.toFixed(1), "sec", J.sec.toFixed(1));
+        tellVerdict(j.id, J.on ? 1 : 0);
+        if (!J.on) { status("Not playing here (" + J.why + "), skipped"); return; }
+    }
 
     // copy audio (loudness is judged on the window only)
     OUT.send("sizeinsamps", len);
@@ -917,6 +947,7 @@ function placeClip(path, markers, meta) {
     LAST = { job: meta.job, slotPath: slot.path, clipName: clipName, trackPath: trk.path, trackName: trk.name, created: !!trk.created };
     VIEW.flash = { kind: "captured", t: Date.now(), text: "Captured " + meta.bars + " bar" + (meta.bars > 1 ? "s" : ""),
                    sub: "\u2192 " + trk.name + "  \u00b7  double-tap or Undo to take it back" };
+    tellVerdict(meta.job, 2, trk.name);
 
     var launched = "";
     if (P.launch) {
@@ -1456,7 +1487,7 @@ function paint() {
 
     // badges for settings that change what a capture does (only when not default)
     var badges = [];
-    if (P.group === 0) badges.push("Link off"); else if (P.group === 2) badges.push("Link: Sel");
+    if (P.group === 0) badges.push("Link off"); else if (P.group === 2) badges.push("Link: Sel"); else if (P.group === 3) badges.push("Auto: " + (autoLive() ? "playing" : "quiet"));
     if (P.hear === 1 && !IS_MIDI) badges.push("Monitor: interface");
     if (!P.launch) badges.push("No launch");
     if (!P.pad) badges.push("No padding");
@@ -1549,7 +1580,7 @@ function commitSelection() {
     var sel = VIEW.sel;
     if (!sel) return;
     VIEW.sel = null;
-    trigger(sel.n, sel.E);
+    trigger(sel.n, sel.E, true);
 }
 
 // ================================================================ one-click latency calibration
@@ -1860,6 +1891,11 @@ function doCaptureNotes(j) {
     var latB = latencyBeats(info);
     var S = j.E - j.bars * j.barLen;
     if (raw - latB < j.E - 1e-6) { status("That bar line hasn't been reached yet"); return; }
+    if (j.mode === 3 && !j.force) {
+        var playedN = notesIn(S, j.E, latB, 0, raw - latB).inWindow;
+        tellVerdict(j.id, playedN ? 1 : 0);
+        if (!playedN) { status("Not playing here (no notes), skipped"); return; }
+    }
     if (epochRaw !== null && S + latB < epochRaw - EARLY - 1e-6) {
         var have = Math.floor((j.E - (epochRaw - latB)) / j.barLen);
         status("Only ~" + Math.max(0, have) + " bars of notes so far (the device just loaded, or the song position jumped). Try fewer bars.");
@@ -1903,6 +1939,7 @@ function placeNotes(notes, meta) {
     LAST = { job: meta.job, slotPath: slot.path, clipName: clipName, trackPath: trk.path, trackName: trk.name, created: !!trk.created };
     VIEW.flash = { kind: "captured", t: Date.now(), text: "Captured " + plural(meta.bars),
                    sub: "\u2192 " + trk.name + "  \u00b7  " + notes.inWindow + " note" + (notes.inWindow === 1 ? "" : "s") + "  \u00b7  double-tap or Undo to take it back" };
+    tellVerdict(meta.job, 2, trk.name);
     var launched = P.launch ? launchInPhase(clip, meta) : "";
     status("Captured " + plural(meta.bars) + " (" + notes.inWindow + " notes) -> " + trk.name + " slot " + (slot.index + 1) + launched);
 }
@@ -2027,7 +2064,7 @@ function shareApply(key, v) {
     switch (key) {
         case "latency": P.latencyMs = +v; break;
         case "monitor": P.hear = clampInt(v, 0, 1); outlet(0, "gain", P.hear === 0 ? 1 : 0); break;
-        case "link": P.group = clampInt(v, 0, 2); break;
+        case "link": P.group = clampInt(v, 0, 3); break;
         case "launch": P.launch = +v ? 1 : 0; break;
         case "snap": P.snap = clampInt(v, 0, 3); break;
         case "pad": P.pad = PAD_BARS[clampInt(v, 0, PAD_BARS.length - 1)]; break;
@@ -2125,4 +2162,127 @@ function shareStartup() {
         var owned = SHARE_KEYS.filter(function (k) { return SHARE.own[k] && shareApplies(k); });
         log("shared settings ready; peers", states.length, "established", est.length, "own", owned.join(","));
     });
+}
+
+
+// ================================================================ Link: Auto (who was playing?)
+// In Auto a press reaches every linked device and each decides for itself whether its track had
+// something worth keeping. Capture Notes: any note in the window. Capture Audio: judgeLevels() on the
+// window's loudness curve, against this track's own noise floor.
+//
+// The floor is learned: the patch sends the input's RMS every 100 ms (`lev`), and the quietest moments
+// of the last 5 minutes are what "not playing" sounds like here. That matters because floors differ
+// hugely: a humming bass input idles at -38 dB, louder than a guitar strummed into a nearby vocal mic.
+var LEV_N = 3000, LEV = new Float32Array(LEV_N), levI = 0, levCount = 0;
+function toDb(x) { return x > 1e-7 ? 20 * Math.log(x) / Math.LN10 : -140; }
+function lev(x) { LEV[levI] = toDb(+x); levI = (levI + 1) % LEV_N; if (levCount < LEV_N) levCount++; }
+function percentile(a, p) {
+    var b = Array.prototype.slice.call(a).sort(function (x, y) { return x - y; });
+    return b.length ? b[Math.max(0, Math.min(b.length - 1, Math.floor(p * b.length)))] : -140;
+}
+var FLOOR_GUESS = -30;    // until there's a minute of history, don't take loud playing for the floor
+function learnedFloor() {
+    if (levCount < 30) return null;
+    var f = percentile(LEV.subarray(0, levCount), 0.02);
+    return levCount < 600 ? Math.min(f, FLOOR_GUESS) : f;
+}
+
+var AUTO_MARGIN = 8;      // dB above the floor that counts as playing
+var AUTO_MIN = -42;       // dB RMS: quieter than this is bleed, handling or room, whatever the floor
+var AUTO_SEC = 0.5;       // that much of it in the window (real captures: playing >= 4 s, bleed <= 0.3 s)
+// levels: dB RMS per dt seconds across the window; floor: learned floor or null.
+// Returns { on, why, floor, thr, sec }.
+function judgeLevels(levels, dt, floor) {
+    var own = percentile(levels, 0.05), hi = percentile(levels, 0.95);
+    var top = -140; for (var t = 0; t < levels.length; t++) if (levels[t] > top) top = levels[t];
+    var fl = floor === null || floor === undefined ? Math.min(own, FLOOR_GUESS) : Math.min(floor, own);
+    var thr = Math.max(fl + AUTO_MARGIN, AUTO_MIN);
+    // the end of a note from before the window, ringing out into it, isn't playing in it
+    var i0 = 0, low = levels[0];
+    if (levels[0] > thr) {
+        while (i0 < levels.length && levels[i0] > thr && levels[i0] < low + 4) { if (levels[i0] < low) low = levels[i0]; i0++; }
+        if (i0 >= levels.length || levels[i0] > thr || i0 > levels.length / 2) i0 = 0;   // it was held or played on: counts
+    }
+    var sec = 0, loud = 0;
+    for (var i = i0; i < levels.length; i++) { if (levels[i] > thr) sec += dt; if (levels[i] > thr + 12) loud += dt; }
+    var r = { on: false, why: "", floor: fl, thr: thr, sec: sec };
+    if (top - own < 2.5 && top < -20) r.why = "steady hum or noise";        // no playing is this even
+    else if (sec >= AUTO_SEC - 1e-6 || loud >= 0.1 - 1e-6) { r.on = true; r.why = "playing"; }
+    else r.why = hi > fl + AUTO_MARGIN ? "too quiet" : "only its noise floor";
+    return r;
+}
+
+// RMS (dB) per 100 ms of the ring between two sample indices (louder channel)
+function windowLevels(from, to) {
+    var w = Math.round(sr / 10), out = [];
+    for (var a = from; a + w <= to; a += w) {
+        var m = 0;
+        for (var ch = 1; ch <= 2; ch++) {
+            var d = readBack(ch, a + w, w), e = 0;
+            for (var i = 0; i < d.length; i++) e += d[i] * d[i];
+            if (e > m) m = e;
+        }
+        out.push(toDb(Math.sqrt(m / w)));
+    }
+    return out;
+}
+
+// Would this track be captured right now? For the badge; from the 100 ms levels, so it costs nothing.
+var autoLiveC = { t: 0, on: false };
+function autoLive() {
+    if (Date.now() - autoLiveC.t < 500) return autoLiveC.on;
+    autoLiveC.t = Date.now();
+    var beats = P.bars * VIEW.bl;
+    if (IS_MIDI) {
+        autoLiveC.on = false;
+        for (var i = NOTES.length - 1; i >= 0 && !autoLiveC.on; i--) {
+            if (NOTES[i].q < cutSeq || NOTES[i].s < VIEW.now - beats) break;
+            autoLiveC.on = true;
+        }
+        return autoLiveC.on;
+    }
+    var n = Math.min(levCount, Math.round(beats * 600 / VIEW.tempo)), a = [];
+    for (var k = n; k > 0; k--) a.push(LEV[mod(levI - k, LEV_N)]);
+    autoLiveC.on = a.length > 5 && judgeLevels(a, 0.1, learnedFloor()).on;
+    return autoLiveC.on;
+}
+
+// ---- what happened, across devices. Every device hears every verdict, so whichever one you're looking
+// at (or pressed) can say which tracks were captured, even if it had nothing itself.
+//   verdict <job> <device> <0 skipped | 1 capturing | 2 clip placed> <layer or track name>
+var JOB = null;      // the last press: { id, mode, bars, t, got: {device: {v, name, n}}, undone }
+function noteJob(id, mode, nb) {
+    if (JOB && JOB.id === id) return;
+    JOB = { id: id, mode: mode, bars: nb, t: Date.now(), got: {}, order: 0, undone: false };
+}
+function tellVerdict(id, v, name) {
+    if (!JOB || JOB.id !== id || JOB.mode !== 3) return;
+    var nm = name || sourceTrack().name;
+    // later: a press reaches the devices one after another, and each judges at once when the bars are
+    // already in; the others have to know about the press before they hear the answers
+    later(30, function () { messnamed(BUS, "verdict", id, uid, v, nm); });
+}
+function autoNames(minV) {
+    if (!JOB) return "";
+    var a = [];
+    for (var k in JOB.got) if (JOB.got[k].v >= minV) a.push(JOB.got[k]);
+    return a.sort(function (x, y) { return x.n - y.n; }).map(function (x) { return x.name; }).join(", ");
+}
+function verdict(id, from, v, name) {
+    if (!JOB || JOB.id !== id || JOB.undone || P.group === 0) return;
+    v = +v;
+    var g = JOB.got[from] || (JOB.got[from] = { n: JOB.order++ });
+    g.v = v; g.name = String(name);
+    if (v === 2) {
+        VIEW.flash = { kind: "captured", t: Date.now(), text: "Captured " + plural(JOB.bars),
+                       sub: "\u2192 " + autoNames(2) + "  \u00b7  double-tap or Undo to take it back" };
+    } else if (v === 0 && !JOB.check) {
+        // nobody at all? (everyone judges the same bars, so the answers arrive together)
+        JOB.check = true;
+        later(1500, function () {
+            if (!JOB || JOB.id !== id || JOB.undone || autoNames(1)) return;
+            VIEW.flash = { kind: "failed", t: Date.now(), text: "Nobody was playing", btn: "NOTHING",
+                           sub: "Drag over bars, then CAPTURE, to keep them anyway" };
+        });
+    }
 }

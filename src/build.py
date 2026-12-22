@@ -108,6 +108,18 @@ if MIDI:
 else:
     wire(pin, 0, rec, 0)
     wire(pin, 1, rec, 1)
+    # input loudness every 100 ms, for Link: Auto's learned noise floor
+    avl = box("average~ 4800 rms", rect=(700, 200, 110, 22), inl=1, outl=1, outtypes=["signal"])
+    avr = box("average~ 4800 rms", rect=(820, 200, 110, 22), inl=1, outl=1, outtypes=["signal"])
+    mxl = box("maximum~", rect=(700, 230, 70, 22), inl=2, outl=1, outtypes=["signal"])
+    lsn = box("snapshot~ 100", rect=(700, 260, 90, 22), inl=2, outl=1, outtypes=["float"])
+    plv = box("prepend lev", rect=(700, 290, 80, 22), inl=1, outl=1)
+    wire(pin, 0, avl, 0)
+    wire(pin, 1, avr, 0)
+    wire(avl, 0, mxl, 0)
+    wire(avr, 0, mxl, 1)
+    wire(mxl, 0, lsn, 0)
+    wire(lsn, 0, plv, 0)
 wire(addp, 0, rec, 2)
 ring = box("buffer~ ---capring 2000 3", rect=(460, 300, 160, 22), inl=1, outl=2, outtypes=["float", "bang"])
 calb = box("buffer~ ---capcal 100 2", rect=(460, 360, 160, 22), inl=1, outl=2, outtypes=["float", "bang"])
@@ -156,6 +168,8 @@ wire(thisdev, 1, pen, 0)
 wire(pen, 0, v8, 0)
 if MIDI:
     wire(pmb, 0, v8, 0)
+else:
+    wire(plv, 0, v8, 0)
 rbus = box("r capaudio_bus", rect=(700, 20, 100, 22), inl=0, outl=1)
 wire(rbus, 0, v8, 0)
 
@@ -325,7 +339,7 @@ tc = box(None, maxclass="live.text", rect=(1380, 620, 70, 17), inl=1, outl=2, ou
          **param("Calibrate", "Calib", 2, enum=["off", "on"], info=CAL_INFO))
 toprepend(tc, "calibrate", 1380)
 
-LINK_ROW = R[2] if MIDI else R[3]
+LINK_ROW = R[3]
 if not MIDI:
     label("Monitor", (LX, R[2] + 1, 52, 15), varname="ovMonL", hidden=1)
     MON_INFO = ("Live: you hear this track through Live. Interface: you monitor on your audio interface, so this device "
@@ -339,14 +353,17 @@ if not MIDI:
 
 label("Link", (LX, LINK_ROW + 1, 52, 15), varname="ovLinkL", hidden=1)
 LINK_INFO = ("Off: only this device, only its own buttons. All: a press on any linked device captures every linked track "
-             "(silent ones skipped). Sel: only the selected track (or the input that owns a selected layer).")
+             "(silent ones skipped). Sel: only the selected track (or the input that owns a selected layer). Auto: every "
+             "track that was actually playing in those bars. Audio is compared with that track's own noise floor, so hum "
+             "and bleed are left out; MIDI tracks count if they have notes. To keep bars Auto left out, drag over them in "
+             "that track's display and press CAPTURE.")
 tk = box(None, maxclass="live.tab", rect=(1120, 620, 134, 17), inl=1, outl=3, outtypes=["", "", "float"],
          num_lines_patching=1, num_lines_presentation=1, fontsize=9.0, fontname=FONT, livemode=1, hidden=1,
-         **ann("Link", LINK_INFO), **pres((LC, LINK_ROW, 82, 17)),
-         **param("Link mode", "Link", 2, enum=["Off", "All", "Sel"], initial=1, unitstyle=9, info=LINK_INFO))
+         **ann("Link", LINK_INFO), **pres((LC, LINK_ROW, RS - LC - 8, 17)),
+         **param("Link mode", "Link", 2, enum=["Off", "All", "Sel", "Auto"], initial=1, unitstyle=9, info=LINK_INFO))
 toprepend(tk, "link", 1120)
 wire(rt, 6, tk, 0)
-own_switch("Link", LS, LINK_ROW)
+own_switch("Link", RS, LINK_ROW)
 
 label("Launch", (RX, R[0] + 1, 40, 15), varname="ovLaunchL", hidden=1)
 LAUNCH_INFO = "Launch the new clip right away, entering at the right bar of the phrase."

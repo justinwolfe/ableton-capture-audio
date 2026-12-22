@@ -23,7 +23,7 @@ For each track that records a live input (vocal mic, guitar, bass, and so on):
    - **First in the chain** if you want the dry signal and plan to use **To: New layer + FX** to re-amp later.
 2. Press **Setup** on the device for the settings below, and **Done** to close it. These settings are **shared by every Capture device in the set** (Latency and Monitor via: every device of the same kind): set them once. To give one track its own value, flip the **All** switch next to the setting to **Own** on that track.
    **Monitor via:** choose *Live* if you hear that input through Live, or *Interface* if you use the interface's direct monitoring. With Interface, the device outputs silence so you don't hear yourself twice, and it still captures.
-3. **Link:** leave it on *All* (or *Sel*) on every input you want to capture together. Set it to *Off* for any device that should only respond to its own buttons.
+3. **Link:** *Auto* captures whichever tracks you were playing, *All* every track that isn't silent, *Sel* only the selected track. Set it to *Off* (with its switch on **Own**) for any device that should only respond to its own buttons.
 4. You don't need to arm the track or set its monitor switch. The device sets its own track to monitor **In** whenever it loads or captures. It only does this on tracks that have an input.
 5. **Inputs and layers:** a track counts as an input when its input is a real source. Captured layers are tracks set to **No Input**, sitting directly to the right of their input track. Keep instruments on separate tracks with live inputs between them. That's how Guitar layers never land on the Bass track.
 
