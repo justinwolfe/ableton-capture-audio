@@ -64,6 +64,7 @@ function status(s) {
     log("status:", s);
     try { outlet(0, "status", "set", s); } catch (e) { log("status outlet error", e); }
     if (VIEW.work) workSettle(String(s));
+    winNote(String(s));
 }
 
 // ---- progress: VIEW.work is set while a capture (or an undo) is being made, so the display and
@@ -74,6 +75,7 @@ function workStart(phase, sub, extra) {
     VIEW.work = { t: Date.now(), phase: phase, sub: sub };
     if (extra) for (var k in extra) VIEW.work[k] = extra[k];
     try { var st = viewState(); updateCapButton(st); mgraphics.redraw(); } catch (e) { }
+    winSoon();
 }
 function workPhase(phase, sub) {
     if (!VIEW.work) workStart(phase, sub);
@@ -85,6 +87,7 @@ function workSettle(s) {
     var w = VIEW.work; VIEW.work = null;
     if (/^(Captured|Undone|Cancelled)/.test(s) || /skipped/.test(s)) return;
     VIEW.flash = { kind: "failed", t: Date.now(), text: w && w.undo ? "Undo failed" : "Not captured", sub: s, btn: "NOT SAVED" };
+    MINE = { k: 5, t: Date.now(), layer: "-" };
 }
 // Live can freeze for a few seconds while it makes or removes a track, and the device can't redraw
 // meanwhile. So say what's about to happen first, give the display a moment to show it, then do it.
@@ -271,7 +274,7 @@ function groupmode(origin, v) {             // from devices built before shared 
 function selectedIsMine() {
     var src = sourceTrack();
     if (src.index < 0) return false;
-    var sel = new LiveAPI("live_set view selected_track");
+    var sel = live("live_set view selected_track");
     var sp = sel.unquotedpath || String(sel.path).replace(/"/g, "");
     var m = /^live_set tracks (\d+)$/.exec(sp);
     if (!m) return false;
@@ -279,7 +282,7 @@ function selectedIsMine() {
     if (si === src.index) return true;
     if (si < src.index) return false;
     for (var i = src.index + 1; i <= si; i++) {
-        var t = new LiveAPI("live_set tracks " + i);
+        var t = live("live_set tracks " + i);
         if (!isLayer(t)) return false;
     }
     return true;
@@ -287,14 +290,14 @@ function selectedIsMine() {
 
 // does any track in the set run a linked Capture Audio that would take a "selected" capture?
 function selectedHasDevice() {
-    var sel = new LiveAPI("live_set view selected_track");
+    var sel = live("live_set view selected_track");
     var sp = sel.unquotedpath || String(sel.path).replace(/"/g, "");
     var m = /^live_set tracks (\d+)$/.exec(sp);
     if (!m) return false;
     for (var i = +m[1]; i >= 0; i--) {
-        var t = new LiveAPI("live_set tracks " + i);
+        var t = live("live_set tracks " + i);
         var n = t.getcount("devices");
-        for (var k = 0; k < n; k++) if (CAP_DEVICE_RE.test(getStr(new LiveAPI("live_set tracks " + i + " devices " + k), "name"))) return true;
+        for (var k = 0; k < n; k++) if (CAP_DEVICE_RE.test(getStr(live("live_set tracks " + i + " devices " + k), "name"))) return true;
         if (!hasNoInput(t)) return false;  // walked past the layer block
     }
     return false;
@@ -313,6 +316,26 @@ function clampInt(v, lo, hi) {
 
 // ---------------------------------------------------------------- helpers
 
+// ---- LiveAPI objects. Live keeps a listener for every LiveAPI object, and when a dropped one is
+// garbage-collected the listener stays behind for good: from then on every track added, moved or removed
+// calls it and logs an error (thousands of them made "New layer" take seconds). Setting id to 0 lets it go
+// properly, so short-lived objects are made with live() and released a few seconds later. Don't store one
+// for longer than that (calibration may: nothing is released while it runs). freepeer() doesn't help.
+var TEMP = [], TEMP_MS = 5000, sweepT = 0;
+function live(path) {
+    var o = new LiveAPI(path);
+    TEMP.push([Date.now(), o]);
+    return o;
+}
+function releaseLive() {
+    var now = Date.now();
+    if (now - sweepT < 1000 || calBusy) return;
+    sweepT = now;
+    var n = 0;
+    while (n < TEMP.length && now - TEMP[n][0] > TEMP_MS) { try { TEMP[n][1].id = 0; } catch (e) { } n++; }
+    if (n) TEMP.splice(0, n);
+}
+
 function arr(x) {
     if (x === undefined || x === null) return [];
     if (typeof x === "number") return [x];
@@ -330,7 +353,7 @@ function getStr(api, prop) {
 }
 
 function timing() {
-    var song = new LiveAPI("live_set");
+    var song = live("live_set");
     var num = getNum(song, "signature_numerator") || 4;
     var den = getNum(song, "signature_denominator") || 4;
     return {
@@ -490,26 +513,26 @@ function undoLast(id) {
     if (!L || (id && L.job !== id)) return;
     LAST = null;
     try {
-        var clip = new LiveAPI(L.slotPath + " clip");
+        var clip = live(L.slotPath + " clip");
         if (+clip.id === 0 || getStr(clip, "name").indexOf(L.clipName) < 0) { status("Nothing to undo (clip already gone)"); return; }
-        var t = new LiveAPI(L.trackPath);
+        var t = live(L.trackPath);
         var clipsOnTrack = 0, ns = t.getcount("clip_slots");
-        for (var k = 0; k < ns; k++) if (getNum(new LiveAPI(L.trackPath + " clip_slots " + k), "has_clip")) clipsOnTrack++;
+        for (var k = 0; k < ns; k++) if (getNum(live(L.trackPath + " clip_slots " + k), "has_clip")) clipsOnTrack++;
         if (L.created && getStr(t, "name") === L.trackName && clipsOnTrack === 1) {
             var m = /tracks (\d+)$/.exec(L.trackPath);
-            workStart("Undoing", "Removing " + L.trackName + "  \u00b7  Live may pause for a few seconds", { undo: true });
+            workStart("Undoing", "Removing " + L.trackName + "  \u00b7  Live may pause for a moment", { undo: true });
             later(BEFORE_SLOW_MS, function () {
                 try {
-                    var t2 = new LiveAPI(L.trackPath);
+                    var t2 = live(L.trackPath);
                     if (getStr(t2, "name") !== L.trackName) { status("Undo failed: the track moved"); return; }
-                    new LiveAPI("live_set").call("delete_track", +m[1]);
+                    live("live_set").call("delete_track", +m[1]);
                     status("Undone: removed " + L.trackName);
                     VIEW.flash = { kind: "undone", t: Date.now(), text: "Undone", sub: "Removed " + L.trackName };
                 } catch (e) { status("Undo failed: " + e); }
             });
             return;
         } else {
-            new LiveAPI(L.slotPath).call("delete_clip");
+            live(L.slotPath).call("delete_clip");
             status("Undone: removed the clip from " + L.trackName);
         }
         VIEW.flash = { kind: "undone", t: Date.now(), text: "Undone", sub: VIEW.status.replace(/^Undone: r/, "R") };
@@ -752,7 +775,7 @@ function afterWrite(path, markers, meta, tries) {
 // Latency (samples) of the devices that sit before this one in its chain(s).
 // Live's delay compensation doesn't shift the transport we see, so we add it ourselves.
 function chainLatencySamples() {
-    var d = new LiveAPI("this_device");
+    var d = live("this_device");
     var p = d.unquotedpath || String(d.path).replace(/"/g, "");
     var parts = p.split(" ");
     var total = 0;
@@ -762,7 +785,7 @@ function chainLatencySamples() {
         var prefix = parts.slice(0, i).join(" ");
         for (var j = 0; j < k; j++) {
             try {
-                var sib = new LiveAPI(prefix + " devices " + j);
+                var sib = live(prefix + " devices " + j);
                 if (getNum(sib, "is_active") === 0) continue;
                 var l = getNum(sib, "latency_in_samples");
                 if (l > 0) total += l;
@@ -782,12 +805,12 @@ function latencyBeats(info, cached) {
 }
 
 function sourceTrack() {
-    var d = new LiveAPI("this_device");
+    var d = live("this_device");
     var p = d.unquotedpath || String(d.path).replace(/"/g, "");
     var m = /^live_set (tracks|return_tracks) (\d+)/.exec(p);
     if (!m) return { path: null, index: -1, name: "Capture" };
     var tp = "live_set " + m[1] + " " + m[2];
-    var t = new LiveAPI(tp);
+    var t = live(tp);
     return { path: tp, index: m[1] === "tracks" ? +m[2] : -1, name: getStr(t, "name"), api: t };
 }
 
@@ -805,7 +828,7 @@ function isLayer(t) { return isMyKind(t) && hasNoInput(t); }
 function destTrack(src, dry) {
     var mode = DEST_NAMES[P.dest];
     if (mode === "this" || src.index < 0) return dry ? { name: src.name, create: false } : src;
-    var song = new LiveAPI("live_set");
+    var song = live("live_set");
     var count = song.getcount("tracks");
     // The block of playback tracks (audio, input = No Input) directly to the right of this track
     // holds its loop layers. Tracks with a live input (your other instruments) end the block.
@@ -814,7 +837,7 @@ function destTrack(src, dry) {
     var layers = 0, empty = null;
     for (var i = src.index + 1; i < count; i++) {
         var p = "live_set tracks " + i;
-        var tr = new LiveAPI(p);
+        var tr = live(p);
         if (!isLayer(tr)) break;
         layers++;
         if (mode === "free" && getNum(tr, "playing_slot_index") < 0 && getNum(tr, "fired_slot_index") < 0)
@@ -838,7 +861,7 @@ function announceDest(src, meta, again) {
     var plan;
     try { plan = destTrack(src, true); } catch (e) { return false; }
     if (!plan.create) { workPhase("Saving " + plural(meta.bars), "\u2192 " + plan.name); return false; }
-    workPhase("Making a new layer", plan.name + "  \u00b7  Live may pause for a few seconds");
+    workPhase("Making a new layer", plan.name + "  \u00b7  Live may pause for a moment");
     later(BEFORE_SLOW_MS, function () {
         try { again(); } catch (e) { status("Error placing clip: " + e); log(e && e.stack ? e.stack : e); }
     });
@@ -849,16 +872,16 @@ function announceDest(src, meta, again) {
 // (a MIDI layer needs its instrument), without for a plain audio "New layer".
 function isEmptyLayer(t, withDevices) {
     var n = t.getcount("clip_slots"), tp = t.unquotedpath || String(t.path).replace(/"/g, "");
-    for (var k = 0; k < n; k++) if (getNum(new LiveAPI(tp + " clip_slots " + k), "has_clip")) return false;
+    for (var k = 0; k < n; k++) if (getNum(live(tp + " clip_slots " + k), "has_clip")) return false;
     return (t.getcount("devices") > 0) === !!withDevices;
 }
 
 // a plain playback track at the end of this track's layer block, routed like it
 function newLayer(src, name, idx) {
-    var song = new LiveAPI("live_set");
+    var song = live("live_set");
     song.call("create_audio_track", idx);
     var p = "live_set tracks " + idx;
-    var t = new LiveAPI(p);
+    var t = live(p);
     t.set("name", name);
     try { t.set("color", getNum(src.api, "color")); } catch (e) { }
     setNoInput(t);
@@ -869,21 +892,21 @@ function newLayer(src, name, idx) {
 
 // a copy of the input track (same plugins), turned into a playback track
 function newFxLayer(src, name) {
-    var song = new LiveAPI("live_set");
+    var song = live("live_set");
     song.call("duplicate_track", src.index);
     var idx = src.index + 1;
     var p = "live_set tracks " + idx;
-    var t = new LiveAPI(p);
+    var t = live(p);
     t.set("name", name);
     // drop capture devices on the copy (and anything inside its racks is left alone)
     var n = t.getcount("devices");
     for (var i = n - 1; i >= 0; i--) {
-        var d = new LiveAPI(p + " devices " + i);
+        var d = live(p + " devices " + i);
         if (CAP_DEVICE_RE.test(getStr(d, "name"))) t.call("delete_device", i);
     }
     var ns = t.getcount("clip_slots");
     for (var k = 0; k < ns; k++) {
-        var cs = new LiveAPI(p + " clip_slots " + k);
+        var cs = live(p + " clip_slots " + k);
         if (getNum(cs, "has_clip")) cs.call("delete_clip");
     }
     try { t.set("arm", 0); } catch (e) { }
@@ -927,9 +950,9 @@ function setNoInput(t) {
 }
 
 function pickSlot(trk) {
-    var song = new LiveAPI("live_set");
+    var song = live("live_set");
     var nScenes = song.getcount("scenes");
-    var sel = new LiveAPI("live_set view selected_scene");
+    var sel = live("live_set view selected_scene");
     var sp = sel.unquotedpath || String(sel.path).replace(/"/g, "");
     var m = /scenes (\d+)/.exec(sp);
     var start = m ? +m[1] : 0;
@@ -938,7 +961,7 @@ function pickSlot(trk) {
     for (var i2 = 0; i2 < start; i2++) order.push(i2);
     for (var k = 0; k < order.length; k++) {
         var p = trk.path + " clip_slots " + order[k];
-        var s = new LiveAPI(p);
+        var s = live(p);
         if (getNum(s, "has_clip") === 0) return { path: p, index: order[k] };
     }
     song.call("create_scene", -1);
@@ -951,18 +974,18 @@ function placeClip(path, markers, meta) {
     var src = sourceTrack();
     if (!src.path) { status("Device must be on a track"); return; }
     if (!meta.planned && announceDest(src, meta, function () { placeClip(path, markers, meta); })) return;
-    var prevSel = new LiveAPI("live_set view selected_track");
+    var prevSel = live("live_set view selected_track");
     var prevSelId = +prevSel.id;
-    var nTracks = new LiveAPI("live_set").getcount("tracks");
+    var nTracks = live("live_set").getcount("tracks");
     var trk = destTrack(src);
     // Live selects a track it just created; put the selection back so "Link: Sel" keeps targeting you
-    if (prevSelId && new LiveAPI("live_set").getcount("tracks") !== nTracks) {
-        try { new LiveAPI("live_set view").set("selected_track", "id", prevSelId); } catch (e) { log("restore selection", e); }
+    if (prevSelId && live("live_set").getcount("tracks") !== nTracks) {
+        try { live("live_set view").set("selected_track", "id", prevSelId); } catch (e) { log("restore selection", e); }
     }
     var slot = pickSlot(trk);
-    var s = new LiveAPI(slot.path);
+    var s = live(slot.path);
     s.call("create_audio_clip", path);
-    var clip = new LiveAPI(slot.path + " clip");
+    var clip = live(slot.path + " clip");
     if (!clip.id || +clip.id === 0) { status("Live refused the clip (" + path + ")"); return; }
 
     var L = meta.bars * meta.barLen;
@@ -984,7 +1007,7 @@ function placeClip(path, markers, meta) {
     var launched = "";
     if (P.launch) {
         launched = launchInPhase(clip, meta);
-        try { if (getNum(trk.api || new LiveAPI(trk.path), "current_monitoring_state") === 0) launched += " (track is set to monitor In, so you won't hear it)"; } catch (e) { }
+        try { if (getNum(trk.api || live(trk.path), "current_monitoring_state") === 0) launched += " (track is set to monitor In, so you won't hear it)"; } catch (e) { }
     }
     status("Captured " + meta.bars + " bar" + (meta.bars > 1 ? "s" : "") + " -> " + trk.name +
         " slot " + (slot.index + 1) + (wmOk ? "" : " (warp check!)") + launched);
@@ -1101,7 +1124,7 @@ function resetStart(clip, meta, step, off) {
         later(500, function () { resetStart(clip, meta, 1, off); });
         return;
     }
-    var song = new LiveAPI("live_set");
+    var song = live("live_set");
     var cst = getNum(song, "current_song_time");
     var pp = getNum(clip, "playing_position");
     var want = mod(cst - meta.S, L);
@@ -1230,6 +1253,7 @@ function songTimeRef() {               // estimate of current_song_time now, goo
 var lastPaintT = 0, lastFrameT = 0, lastInteractT = 0;
 function viewFrame() {
     var now = Date.now();
+    releaseLive();
     var visible = now - lastPaintT < 400;
     var busy = VIEW.work || VIEW.pending || VIEW.drag || (VIEW.flash && now - VIEW.flash.t < 5000) || now - lastInteractT < 1500;
     var interval = !visible ? 1000 : (SONG.playing || busy) ? 40 : 120;
@@ -1631,9 +1655,9 @@ function calibrate(v) {
     if (!deviceReady || !sr || !RING) { status("Not ready (is Live's audio engine on?)"); return; }
     var src = sourceTrack();
     if (!src.api || src.index < 0 || !isMyKind(src.api) || hasNoInput(src.api)) { status(IS_MIDI ? "Calibrate needs a MIDI track with a live input" : "Calibrate needs an audio track with a live input"); return; }
-    var m = /devices (\d+)$/.exec(new LiveAPI("this_device").unquotedpath || "");
+    var m = /devices (\d+)$/.exec(live("this_device").unquotedpath || "");
     var myIdx = m ? +m[1] : 0;
-    var song = new LiveAPI("live_set");
+    var song = live("live_set");
     var st = {
         src: src, song: song, myIdx: myIdx,
         wasPlaying: getNum(song, "is_playing") === 1,
@@ -1647,7 +1671,7 @@ function calibrate(v) {
     try {
         // plugins before this device off, so the device hears the same raw input Live records
         for (var i = 0; i < myIdx; i++) {
-            var pp = new LiveAPI(src.path + " devices " + i + " parameters 0");
+            var pp = live(src.path + " devices " + i + " parameters 0");
             var on = getNum(pp, "value");
             st.devs.push({ p: pp, on: on });
             if (on) pp.set("value", 0);
@@ -1657,7 +1681,7 @@ function calibrate(v) {
         if (!st.wasArmed) src.api.set("arm", 1);
         if (!st.wasPlaying) song.call("start_playing");
         var slot = pickSlot(src);
-        st.slot = new LiveAPI(slot.path);
+        st.slot = live(slot.path);
         st.slotPath = slot.path;
         later(400, function () { st.slot.call("fire"); calWaitStart(st); });
     } catch (e) { calFinish(st, "Calibration failed: " + e); }
@@ -1683,7 +1707,7 @@ function calWaitEnd(st) {
         st.slot.call("fire");            // ends the recording at the next launch point
     }
     if (st.stopSent && getNum(st.slot, "is_recording") === 0 && getNum(st.slot, "has_clip") === 1) {
-        var clip = new LiveAPI(st.slotPath + " clip");
+        var clip = live(st.slotPath + " clip");
         try { clip.call("stop"); } catch (e) { }
         st.recBeats = getNum(clip, "length");
         if (IS_MIDI) { st.recNotes = clipNotes(clip, st.recBeats); calMeasureNotes(st); return; }
@@ -1827,7 +1851,7 @@ var lastRaw = null, lastRawT = 0;
 
 function cstGuess() {
     if (VIEW.cstT) return VIEW.cst + (VIEW.playing ? (Date.now() - VIEW.cstT) * VIEW.tempo / 60000 : 0);
-    return getNum(new LiveAPI("live_set"), "current_song_time");
+    return getNum(live("live_set"), "current_song_time");
 }
 // raw beat position now (newest sample in the ring), or null
 function rawNow() {
@@ -1944,21 +1968,21 @@ function placeNotes(notes, meta) {
     var src = sourceTrack();
     if (!src.path) { status("Device must be on a track"); return; }
     if (!meta.planned && announceDest(src, meta, function () { placeNotes(notes, meta); })) return;
-    var prevSelId = +new LiveAPI("live_set view selected_track").id;
-    var nTracks = new LiveAPI("live_set").getcount("tracks");
+    var prevSelId = +live("live_set view selected_track").id;
+    var nTracks = live("live_set").getcount("tracks");
     var wasArmed = getNum(src.api, "arm");
     var trk = destTrack(src);
-    if (prevSelId && new LiveAPI("live_set").getcount("tracks") !== nTracks) {
-        try { new LiveAPI("live_set view").set("selected_track", "id", prevSelId); } catch (e) { log("restore selection", e); }
+    if (prevSelId && live("live_set").getcount("tracks") !== nTracks) {
+        try { live("live_set view").set("selected_track", "id", prevSelId); } catch (e) { log("restore selection", e); }
     }
     // copying the track (exclusive arm / auto-arm) can disarm it: keep your keyboard connected
     var rearm = function () { try { if (wasArmed && !getNum(src.api, "arm")) src.api.set("arm", 1); } catch (e) { log("re-arm", e); } };
     rearm(); later(300, rearm); later(1200, rearm);   // Live applies the copy's arm/selection changes a moment later
     var L = meta.bars * meta.barLen;
     var slot = pickSlot(trk);
-    var s = new LiveAPI(slot.path);
+    var s = live(slot.path);
     s.call("create_clip", L);
-    var clip = new LiveAPI(slot.path + " clip");
+    var clip = live(slot.path + " clip");
     if (!clip.id || +clip.id === 0) { status("Live refused the clip"); return; }
     clip.call("add_new_notes", { notes: notes });
     clip.set("looping", 1);
@@ -2283,7 +2307,7 @@ var autoLiveC = { t: 0, on: false };
 function autoLive() {
     if (Date.now() - autoLiveC.t < 500) return autoLiveC.on;
     autoLiveC.t = Date.now();
-    var beats = P.bars * VIEW.bl;
+    var bl = SONG.ok ? SONG.num * 4 / SONG.den : VIEW.bl, tempo = SONG.ok ? SONG.tempo : VIEW.tempo, beats = P.bars * bl;
     if (IS_MIDI) {
         autoLiveC.on = false;
         for (var i = NOTES.length - 1; i >= 0 && !autoLiveC.on; i--) {
@@ -2292,7 +2316,7 @@ function autoLive() {
         }
         return autoLiveC.on;
     }
-    var n = Math.min(levCount, Math.round(beats * 600 / VIEW.tempo)), a = [];
+    var n = Math.min(levCount, Math.round(beats * 600 / tempo)), a = [];
     for (var k = n; k > 0; k--) a.push(LEV[mod(levI - k, LEV_N)]);
     autoLiveC.on = a.length > 5 && judgeLevels(a, 0.1, learnedFloor()).on;
     return autoLiveC.on;
@@ -2337,3 +2361,116 @@ function verdict(id, from, v, name) {
         });
     }
 }
+
+
+// ================================================================ the floating window (drawn by window.js)
+// One window for the whole set, in whichever device opened it last. While it's open its device sends
+// `watch` every 2 s, and every device that hears it reports a `row` about itself 5 times a second (2 when
+// stopped). Nobody reports when no window is open, so it costs nothing then.
+var WIN = { open: false }, WATCH = { until: 0, on: false, name: "", idx: 0, nameT: 0, soon: false };
+var MINE = null;                         // this track's last result: { k: 3 captured | 4 undone | 5 failed, t, layer }
+
+function windowbtn(v) {
+    if (v === 0 || v === "0") return;
+    releaseButton("Window");
+    // One window for the set: any device's button closes the open one, or opens it again where it was
+    // last (Max keeps a window's place per device, so the device that had it opens it, if it's still there).
+    if (WIN.open) { closeWindow(); return; }
+    if (WHO.open && Date.now() - WHO.t < 5000) { messnamed(BUS, "wcmd", WHO.open, "close"); return; }
+    WHO.open = null;
+    if (!WHO.last || WHO.last === uid) { openWindow(); return; }
+    messnamed(BUS, "wcmd", WHO.last, "open");
+    later(100, function () { if (!WHO.open) openWindow(); });   // nobody answered
+}
+var WHO = { open: null, last: null, t: 0 };   // which device shows the window, and when it was last heard from
+function heardWindow(origin) { WHO.open = WHO.last = origin; WHO.t = Date.now(); }
+function openWindow() {
+    WIN.open = true; WIN.flash = VIEW.flash;
+    messnamed(BUS, "winopen", uid);
+    outlet(0, "wtp", "state", 1, uid);
+    if (!WIN.set) {
+        WIN.set = true;
+        outlet(0, "wtp", "tp", "window", "flags", "float"); outlet(0, "wtp", "tp", "window", "flags", "nogrow"); outlet(0, "wtp", "tp", "window", "flags", "nozoom");
+        outlet(0, "wtp", "tp", "window", "exec");
+    }
+    outlet(0, "wpc", "open");
+    outlet(0, "wtp", "tp", "title", "Capture");
+    winBeat();
+}
+function closeWindow() { outlet(0, "wpc", "close"); winclosed(); }
+function winclosed() {                   // also when it's closed with its own close button
+    if (!WIN.open) return;
+    WIN.open = false; WATCH.until = 0;
+    messnamed(BUS, "wingone", uid);
+    outlet(0, "wtp", "state", 0, uid);
+}
+function winopen(origin) {
+    if (origin !== uid && WIN.open) closeWindow();
+    heardWindow(origin);
+}
+function wingone(origin) { if (WHO.open === origin) WHO.open = null; }
+function winBeat() {
+    if (!WIN.open) return;
+    messnamed(BUS, "watch", uid);
+    later(2000, winBeat);
+}
+function watch(origin) {                 // the window's heartbeat: also how a device added later hears of it
+    heardWindow(origin);
+    WATCH.until = Date.now() + 5000;
+    if (!WATCH.on) { WATCH.on = true; WATCH.nameT = 0; rowTick(); }
+}
+function rowTick() {
+    if (Date.now() > WATCH.until) { WATCH.on = false; return; }
+    try { sendRow(); } catch (e) { log("row", e); }
+    later(SONG.playing || VIEW.pending || VIEW.work ? 200 : 500, rowTick);
+}
+function winSoon() {                     // something changed: tell the window now, before Live can freeze
+    if (!WATCH.on || WATCH.soon) return;
+    WATCH.soon = true;
+    later(1, function () { WATCH.soon = false; try { sendRow(); } catch (e) { } });
+}
+function winNote(s) {
+    var m = / -> (.+) slot \d+/.exec(s);
+    if (/^Captured/.test(s) && m) MINE = { k: 3, t: Date.now(), layer: m[1] };
+    else if (/^Undone: removed/.test(s)) MINE = { k: 4, t: Date.now(), layer: "-" };
+    else if (/^Waiting/.test(s)) MINE = null;
+    winSoon();
+}
+function sendRow() {
+    if (!songObservers()) return;
+    var now = Date.now();
+    if (now - WATCH.nameT > 5000) { var t = sourceTrack(); WATCH.name = t.name; WATCH.idx = t.index; WATCH.nameT = now; }
+    updateSelMine();
+    var level = -140;
+    if (IS_MIDI) { for (var k in ACTIVE) if (ACTIVE[k].length) level = -10; }
+    else if (levCount) level = LEV[mod(levI - 1, LEV_N)];
+    var pj = VIEW.pendingJob, phase = VIEW.work ? 2 : pj ? 1 : MINE && now - MINE.t < 4000 ? MINE.k : 0;
+    messnamed(BUS, "row", uid, WATCH.name || "-", MODE, WATCH.idx, autoLive() ? 1 : 0, Math.round(level * 10) / 10, phase,
+              pj ? pj.E : 0, pj ? pj.bars : JOB ? JOB.bars : P.bars, P.group === 2 && VIEW.selMine === false ? 1 : 0, MINE ? MINE.layer : "-");
+    if (!WIN.open) return;
+    if (SONG.resync || now - SONG.cstT > 1000) resyncSongTime();
+    var info = { tempo: SONG.tempo, cst: songTimeRef(), playing: SONG.playing }, n = newest(info), bl = SONG.num * 4 / SONG.den;
+    if (n) {
+        var p = n.pos - latencyBeats(info, true), E = predictEnd(p, bl, SONG.playing, P.bars);
+        messnamed(BUS, "wpos", uid, p, SONG.tempo, SONG.playing ? 1 : 0, bl, P.bars, E - P.bars * bl, E, P.group);
+    }
+    if (VIEW.flash && VIEW.flash !== WIN.flash) { WIN.flash = VIEW.flash; messnamed(BUS, "wsay", uid, VIEW.flash.kind, VIEW.flash.text, VIEW.flash.sub || "-"); }
+}
+// from the window
+function wcmd(target, cmd, v) {
+    if (target !== uid) return;
+    if (cmd === "open") { if (!WIN.open) openWindow(); return; }
+    if (cmd === "close") { closeWindow(); return; }
+    if (cmd === "cap") pressed(1);
+    else if (cmd === "undo") takeBack();
+    else if (cmd === "len") setLength(+v);
+    winSoon();
+}
+function wsel(target) {                  // a click on this track's row selects the track
+    if (target !== uid) return;
+    var t = sourceTrack();
+    if (t.api) live("live_set view").set("selected_track", "id", t.api.id);
+}
+function row() { }
+function wpos() { }
+function wsay() { }

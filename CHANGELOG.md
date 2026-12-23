@@ -1,6 +1,8 @@
 # Changelog
 
 ## 2026-12-23
+- **Floating window**: "Window" on any Capture device opens one window for the whole set: big readout, a playing/quiet row per input track, capture length, CAPTURE and Undo. Stays above Live and works in full screen; clicking it leaves the spacebar with Live. Any device's button toggles the same window. Checked in Live on isolated test tracks and `tests/window_test.js`.
+- **Fixed a leak that slowed Live down the longer a set was open**: objects used to talk to Live were left behind when garbage-collected, and each one was called on every track change. Adding a track in the same 31-track set: 2.1–2.9 s after half an hour with the old build → 0.36–0.39 s; a complete new-layer capture pauses Live for about 0.9 s. Live's log no longer fills up (590 MB in half an hour before). Details in DEVELOPER.md.
 - **One capture length for the whole set**: choosing a length (or using a round capture button) on any device changes it on every Capture Audio and Capture Notes in the set, whatever their Link setting. A set saved with different lengths settles on the most common one when it opens. No Own switch. `tests/shared_length_test.js`; checked in Live on the default template's five devices.
 - **Choose a length without capturing**: the length buttons (1 bar … 16 bars) now only set the window; the small round button next to each captures that length right away (the old behaviour). The round buttons keep the "Capture 1" … "Capture 16" parameters, so existing mappings still capture. New mappable "Length 1" … "Length 16" set a length from a pad or pedal. Choosing a length clears bars picked in the timeline. `tests/length_test.js`; checked in Live.
 

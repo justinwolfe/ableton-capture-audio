@@ -33,12 +33,15 @@ The dev computer's template is in `templates/Capture Layers (dev computer).als`,
 1. Drag **Capture Notes** (User Library › Presets › MIDI Effects › Max MIDI Effect) onto each MIDI track you play, **first in the chain** (before arpeggiators, chords and the instrument), so it logs the notes you actually play.
 2. The track has to be armed (or on monitor In) for notes to reach it. Selecting a MIDI track arms it in Live by default, so this usually just works.
 3. **Setup → Calibrate** while playing some notes in time for ~10 s (see step 4). Live's own MIDI recording is the reference, so captured notes sit where Live would have recorded them.
-4. **→ New layer** makes a copy of the track (same instrument and effects) with No Input, and puts the clip there. On a heavy set, making a track takes Live a few seconds (see DEVELOPER.md); **→ Free layer** with a couple of empty copies prepared avoids that.
+4. **→ New layer** makes a copy of the track (same instrument and effects) with No Input, and puts the clip there. Copying a track with big plugins can make Live pause; **→ Free layer** with a couple of empty copies prepared avoids that.
 
-## 2c. Spare layer tracks (recommended)
-Making a track can make Live stall for a few seconds in a big set. To avoid it, keep a few empty layer tracks right after each input: Capture fills the leftmost empty one first and only makes a new track when they're all used.
+## 2c. Spare layer tracks (optional)
+Live pauses for a moment when it makes a track (under a second for a plain audio layer on the dev computer, longer when a track with plugins is copied). To avoid it, keep a few empty layer tracks right after each input: Capture fills the leftmost empty one first and only makes a new track when they're all used.
 - Audio: create a plain audio track right of the input, input **No Input**, name it e.g. `Guitar L1`, and duplicate it a few times. No plugins (or, if you use New layer + FX, duplicate the input track itself and set the copy to No Input).
 - MIDI: duplicate the instrument track, remove Capture Notes from the copy, set its input to **No Input**.
+
+## 2d. The floating window
+Press **Window** (top right of any Capture device's display) for one floating window that covers the whole set: which inputs are playing, the capture length, CAPTURE and Undo. Any device's Window button opens and closes the same one, and it can be mapped. It comes back where you left it while the set is open; after reopening the set it starts in the default place.
 
 ## 3. Map your buttons
 

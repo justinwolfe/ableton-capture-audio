@@ -141,7 +141,7 @@ wire(snap, 0, phead, 0)
 wire(phead, 0, v8, 0)
 wire(v8, 1, snap, 0)
 
-rt = box("route status ring out rec gain barsparam linkparam cal latparam captext tp", rect=(120, 560, 420, 22), inl=1, outl=12)
+rt = box("route status ring out rec gain barsparam linkparam cal latparam captext tp wtp wpc", rect=(120, 560, 420, 22), inl=1, outl=14)
 tpat = box("thispatcher", rect=(560, 600, 80, 22), inl=1, outl=2, outtypes=["", ""])
 wire(rt, 10, tpat, 0)
 wire(v8, 0, rt, 0)
@@ -413,6 +413,49 @@ scfg = box(None, maxclass="live.numbox", rect=(1760, 620, 40, 17), inl=1, outl=2
                                                  info="Internal: shared settings set up"))
 boxes[-1]["box"]["saved_attribute_attributes"]["valueof"]["parameter_invisible"] = 1
 toprepend(scfg, "sharecfg", 1760)
+
+# ---------------- the floating window: a subpatcher with its own v8ui (window.js)
+WIN_INFO = ("Open or close the floating window: every Capture track in the set at a glance, who's playing, what was "
+            "captured, and the capture buttons. One window for the whole set. Map it to show it from a pad or pedal.")
+bw_ = box(None, maxclass="live.text", rect=(1800, 620, 46, 15), inl=1, outl=2, outtypes=["", ""],
+          mode=0, text="Window", texton="Window", fontsize=8.5, fontname=FONT,
+          **ann("Window", WIN_INFO), **pres((DISP[0] + DISP[2] - 50, DISP[1] + 5, 45, 14)),
+          **param("Window", "Window", 2, enum=["off", "on"], info=WIN_INFO))
+toprepend(bw_, "windowbtn", 1800)
+wcode = open(os.path.join(HERE, "window.js")).read()
+_main = (boxes, lines)
+boxes, lines = [], []
+wi = box(None, maxclass="inlet", rect=(20, 20, 30, 30), inl=0, outl=1, comment="")
+wr = box("route tp state", rect=(20, 60, 110, 22), inl=1, outl=3)
+wt = box("thispatcher", rect=(20, 100, 80, 22), inl=1, outl=2, outtypes=["", ""])
+wp = box("prepend winstate", rect=(120, 130, 110, 22), inl=1, outl=1)
+wx = box("t l i", rect=(120, 100, 50, 22), inl=1, outl=2, outtypes=["", "int"])
+wg = box("gate 1 0", rect=(260, 130, 60, 22), inl=2, outl=1)
+wb = box("r capaudio_bus", rect=(300, 100, 100, 22), inl=0, outl=1)
+wv = box(None, maxclass="v8ui", rect=(20, 180, 380, 300), inl=1, outl=1, filename="none", parameter_enable=0, border=0,
+         textfile={"text": wcode, "filename": "none", "flags": 0, "embed": 1, "autowatch": 0}, **pres((0, 0, 380, 300)))
+wc = box("closebang", rect=(450, 100, 70, 22), inl=1, outl=1, outtypes=["bang"])
+wo = box(None, maxclass="outlet", rect=(450, 140, 30, 30), inl=1, outl=0, comment="")
+for a_, b_, c_, d_ in [(wi, 0, wr, 0), (wr, 0, wt, 0), (wr, 1, wx, 0), (wx, 1, wg, 0), (wx, 0, wp, 0), (wp, 0, wv, 0),
+                       (wb, 0, wg, 1), (wg, 0, wv, 0), (wc, 0, wo, 0)]:
+    wire(a_, b_, c_, d_)
+wsub = {"fileversion": 1, "appversion": {"major": 9, "minor": 1, "revision": 5, "architecture": "x64", "modernui": 1},
+        "classnamespace": "box", "rect": [200.0, 200.0, 380.0, 300.0], "openrect": [0.0, 0.0, 380.0, 300.0],
+        "openinpresentation": 1, "toolbarvisible": 0, "statusbarvisible": 0, "enablehscroll": 0, "enablevscroll": 0,
+        "gridsize": [8.0, 8.0], "boxes": boxes, "lines": lines}
+boxes, lines = _main
+wpp = box("p Capture", rect=(700, 600, 110, 22), inl=1, outl=1, patcher=wsub)
+wpc = box("pcontrol", rect=(700, 560, 60, 22), inl=1, outl=1)
+wire(rt, 11, wpp, 0)
+wire(rt, 12, wpc, 0)
+wire(wpc, 0, wpp, 0)
+wcl = box("prepend winclosed", rect=(700, 640, 110, 22), inl=1, outl=1)
+wire(wpp, 0, wcl, 0)
+wire(wcl, 0, v8, 0)
+
+# earlier in the list = in front: the Window button sits on top of the display
+_i = next(i for i, b in enumerate(boxes) if b["box"].get("varname") == "Window")
+boxes.insert(0, boxes.pop(_i))
 
 # Push banks (8 per bank)
 BANKS = {"0": {"index": 0, "name": "Capture", "parameters": ["Capture", "Capture 1", "Capture 2", "Capture 4", "Capture 8", "Capture 16", "End", "Destination"]},

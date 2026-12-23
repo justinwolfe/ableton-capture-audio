@@ -94,6 +94,20 @@ Mode 3 of the `job` message. Every linked device, the pressed one included (`for
 - Devices built before this treat mode 3 like All, so every device in the set should be updated (reopen the set).
 - To test in a set with live devices, build a copy with `capaudio_bus` renamed in both source files: it can't trigger the user's tracks.
 
+### LiveAPI objects leak (2026-12-23)
+Live keeps a path listener per `LiveAPI` object. When V8 garbage-collects one that was simply dropped, its listener stays registered for good, and every later track change calls it, fails (`_path_listener_callback … "SendMessage" returned with error 2`) and writes a stack trace to Log.txt. After 25 minutes with the old build: ~3,700 errors per track change, 2–3 s to add a track, a 590 MB log. Restarting Live clears it.
+- Probe device, 1,500 objects each, then forced garbage collection: dropped → +1,500 errors per change; `freepeer()` first → +1,500; `id = 0` first → none; one object reused through `.path` → none. Deleting the device cleans up its live objects.
+- So: `live(path)` for short-lived objects (released by `releaseLive()` after 5 s, not while calibrating). Raw `new LiveAPI` only for `viewSong` and the observers. Never keep a `live()` object longer than that; it turns into id 0, so a stale one does nothing rather than act on the wrong object.
+- To check: `grep -c _path_listener_callback` on Live's Log.txt should stay 0.
+
+### The floating window (2026-12-23)
+- A subpatcher `p Capture` holds a `v8ui` running `src/window.js`; `pcontrol` opens it. Every device contains one, but only one is open at a time.
+- `winopen`/`wingone` + the 2 s `watch` heartbeat tell every device who shows it (`WHO`). Any Window button closes the open one, or asks the device that had it last to open it (Max keeps a window's place per device), falling back to its own after 100 ms.
+- While `watch` keeps coming, each device sends a `row` (200 ms playing, 500 ms stopped); the host adds `wpos` (position and the bars a press would take) and `wsay` (results). No heartbeat, no messages: a closed window costs nothing.
+- The window sends `wcmd <host> cap|undo|len` and `wsel <device>`.
+- Boxes earlier in the `boxes` list are drawn in front, so the Window button is moved to the start.
+- `tests/window_test.js` covers the open/close logic.
+
 ### The display
 - **Performance model** (2026-12-20): `viewFrame()` ticks at 25 fps but skips frames: visible = painted in the last 400 ms (Max only paints on-screen UI); hidden → 1 Hz, no display work (MIDI still runs `updatePeaks` for jump detection); visible + stopped + idle → 8 fps. Song state comes from LiveAPI observers in `songObservers()` (keep references in `SONG.obs`); `songTimeRef()` estimates `current_song_time` between 1 Hz resyncs; `updatePeaks()` resyncs at once when the beat clock jumps by more than 2 beats from where it should be. Peaks catch up from `readIdx` in 4-second chunks per frame. The waveform is drawn as ≤175 2-px columns. Measure with an instrumented copy (count `getNum`/`getStr` calls, time `viewFrame` and `paint`, log every 10 s): the numbers above came from that. Polling Live from a device is what made track creation freeze for 10+ s, so keep per-frame LiveAPI calls at zero.
 - **Progress** (`VIEW.work`): `doCapture()` starts it ("Saving N bars", "Writing audio"/"Collecting notes"); `announceDest()` (called by `placeClip`/`placeNotes` with a dry run of `destTrack(src, true)`) updates it to the destination, or, when a track must be made, shows "Making a new layer… Live may pause" and re-enters the placer after `BEFORE_SLOW_MS` (150 ms) so the display is drawn before Live freezes. `undoLast()` does the same before `delete_track`. Every ending goes through `status()` → `workSettle()`: "Captured…/Undone…" = success (their flash is set by the caller), "Cancelled"/"…skipped…" = quiet, anything else = a "Not captured" flash with the reason. `VIEW.work` clears itself after 45 s at the latest. The CAPTURE button reads SAVING… / UNDOING… / ✓ DONE / NOT SAVED.
