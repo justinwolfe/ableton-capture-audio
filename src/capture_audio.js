@@ -2476,7 +2476,7 @@ function openWindow() {
     outlet(0, "wtp", "state", 1, uid);
     if (!WIN.set) {
         WIN.set = true;
-        outlet(0, "wtp", "tp", "window", "flags", "float"); outlet(0, "wtp", "tp", "window", "flags", "nogrow"); outlet(0, "wtp", "tp", "window", "flags", "nozoom");
+        outlet(0, "wtp", "tp", "window", "flags", "float"); outlet(0, "wtp", "tp", "window", "flags", "grow"); outlet(0, "wtp", "tp", "window", "flags", "nozoom");
         outlet(0, "wtp", "tp", "window", "exec");
     }
     outlet(0, "wpc", "open");

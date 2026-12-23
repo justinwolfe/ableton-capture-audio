@@ -1,7 +1,8 @@
 # Changelog
 
 ## 2026-12-23
-- **Window: a lane per track.** The last 16 bars of every input on one timeline, waveforms for audio and notes for MIDI, with the bars a press would take highlighted on the tracks it would take them from. Bigger window (560 × 320).
+- **The window can be resized**: drag an edge or corner and the lanes stretch to fit (minimum 460 × 240, so the buttons always fit). It keeps its size and place while the set is open; nothing is saved with the set.
+- **Window: a lane per track.** The last 16 bars of every input on one timeline, waveforms for audio and notes for MIDI, with the bars a press would take highlighted on the tracks it would take them from. Bigger window (560 × 320 to start).
 - **Window: pick bars and tracks.** Drag across lanes to select a block, click a lane for one track from that bar on, or drag along the bar numbers for every track that was playing. CAPTURE (any device, pad or pedal) or a double-click takes the selection; Undo takes all of it back. Works while playing and when stopped; Snap applies; starting playback clears a selection.
 - **Fixed: Capture Notes forgot its notes when playback stopped** if its device wasn't on screen (since the 2026-12-20 performance work), so capturing after a stop said "no notes". Notes from the first second after pressing play are kept too.
 - **Fixed: notes played while Live was making a track were bunched together.** Notes are now stamped with the clock the moment they arrive, in the patch. Test clip on the beat: spread ±2 ms → none measurable, also across a new-layer pause.

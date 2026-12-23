@@ -24,7 +24,25 @@ function winstate(v, h) {
     if (!isOpen && task) { task.cancel(); task = null; }
     mgraphics.redraw();
 }
+// The window can be resized: the drawing follows it (its outlet goes to the patcher's thispatcher).
+var MINW = 460, MINH = 240, fitted = 0, small = 0;
+function fitWindow() {
+    if (Date.now() - fitted < 100) return;
+    fitted = Date.now();
+    var s; try { s = JSTHIS.patcher.wind.size; } catch (e) { return; }
+    if (!s || !(s[0] > 50) || !(s[1] > 50)) return;
+    // too small for the buttons: draw at the minimum, and once it's been let go, grow the window back to it
+    if (s[0] < MINW || s[1] < MINH) {
+        if (!small) small = Date.now();
+        else if (Date.now() - small > 700) { small = 0; try { JSTHIS.patcher.wind.size = [Math.max(MINW, s[0]), Math.max(MINH, s[1])]; } catch (e) { } }
+    } else small = 0;
+    var w = Math.max(MINW, Math.round(s[0])), h = Math.max(MINH, Math.round(s[1]));
+    if (w === W && h === H) return;
+    W = w; H = h; LW = W - LX - 14; hover = null; dirty = true;
+    outlet(0, "script", "sendbox", "winui", "presentation_rect", 0, 0, W, H);
+}
 function tick() {
+    fitWindow();
     var now = Date.now();
     if (lastTick && now - lastTick > 1500) for (var k in rows) rows[k].t = now;     // Live froze: nobody could report
     lastTick = now;
@@ -160,7 +178,7 @@ function paint() {
     g.select_font_face(BOLD); g.set_font_size(26); text(fit(v.big, W - 28), 14, 36, 26, v.hot ? C.acc : v.pick ? C.alt : C.text, 1, BOLD);
     g.select_font_face(FONT); g.set_font_size(12); text(fit(v.sub, W - 28), 14, 56, 12, C.text, 0.7);
     // tracks
-    var L = list(), bot = H - 56 - RULER, rh = Math.min(44, (bot - TOP) / Math.max(1, L.length)), i;
+    var L = list(), bot = H - 56 - RULER, rh = Math.min(Math.max(44, H / 5), (bot - TOP) / Math.max(1, L.length)), i;
     geo.rows = L.map(function (r) { return r.dev; }); geo.h = rh; geo.bottom = TOP + rh * L.length;
     if (!L.length) text("No Capture devices answering yet", 14, TOP + 18, 12, C.text, 0.5);
     var bl = pos ? pos.bl : 4, x0 = left(), k = ppb(), X = function (b) { return LX + (b - x0) * k; };
