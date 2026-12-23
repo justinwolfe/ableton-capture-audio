@@ -54,7 +54,8 @@ The button text follows the state: **CAPTURE 4**, **WAIT · 3** (beats left), **
 | Control | Options | What it does |
 |---|---|---|
 | **CAPTURE** | button | See above. Mappable ("Capture"). |
-| **1 bar … 16 bars** | buttons | One tap captures that many bars right away and makes it the CAPTURE length. Each is its own mappable parameter ("Capture 1" … "Capture 16"). |
+| **1 bar … 16 bars** | buttons | Choose the capture length; the lit one is current. Captures nothing. Mappable ("Length 1" … "Length 16"). They act as one selector: `setLength()` / `syncLengths()` keep exactly one lit, and the hidden `Bars` parameter is what the set, Push and automation use. (live.tab ignores `spacing_x` inside Live, so it could not leave gaps for the round buttons.) |
+| **● next to each length** | buttons | One tap captures that many bars right away and makes it the length. Mappable ("Capture 1" … "Capture 16"). |
 | **End** | **End: auto** / last bar / next bar | **Auto** (phrase-aware, 2026-12-21): phrases of the capture's length counted from the song's bar 1. Pressed in the first half of a phrase → the phrase that just finished; second half → waits for the phrase you're in (`predictEnd(musical, bl, playing, nb)`). Stopped: never waits (first half → last phrase, otherwise the last bar line). Last bar / Next bar unchanged. |
 | **→ To** | This track / Free layer / **New layer** / New + FX | See *Destinations*. |
 | **Undo** | button | Same as double-tapping CAPTURE. Mappable ("Undo Capture"). |

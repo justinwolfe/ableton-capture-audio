@@ -222,23 +222,36 @@ btn = box(None, maxclass="live.text", rect=(20, 620, 88, 84), inl=1, outl=2, out
 toprepend(btn, "pressed", 20)
 wire(rt, 9, btn, 0)
 
-# one-tap lengths: a segmented row under the display, each its own mappable parameter
+# length row under the display. Per length: a wide button that picks the window (lit = current; captures nothing)
+# and a small round one that captures that length right away. "Capture N" keeps its long name, so existing
+# mappings still capture. The five wide buttons act as one selector: the JS keeps exactly one lit (syncLengths).
+CELL, SEG, RECW = 70, 48, 19
 for k, nb in enumerate([1, 2, 4, 8, 16]):
     txt = "%d bar%s" % (nb, "" if nb == 1 else "s")
-    info = "Capture the last %s right now and make it the CAPTURE length." % txt
-    q = box(None, maxclass="live.text", rect=(140 + 70 * k, 620, 68, 19), inl=1, outl=2, outtypes=["", ""],
-            mode=0, text=txt, texton=txt, fontsize=9.5, fontname=FONT, rounded=0.0,
-            **ann("Capture %s" % txt, info), **pres((104 + 70 * k, 142, 68, 19)),
-            **param("Capture %d" % nb, "Cap %d" % nb, 2, enum=["off", "on"], info=info))
+    info = ("Set the capture length to %s, without capturing: what the display highlights and the CAPTURE button takes. "
+            "The round button next to it captures %s right away." % (txt, txt))
+    w = box(None, maxclass="live.text", rect=(140 + 70 * k, 700, SEG, 19), inl=1, outl=2, outtypes=["", ""],
+            mode=1, text=txt, texton=txt, fontsize=9.0, fontname=FONT, rounded=0.0,
+            **ann("Length: %s" % txt, info), **pres((104 + CELL * k, 142, SEG, 19)),
+            **param("Length %d" % nb, "Len %d" % nb, 2, enum=["off", "on"], initial=0, info=info))
+    pl = box("prepend lengthbtn %d" % nb, rect=(140 + 70 * k, 730, 64, 22), inl=1, outl=1)
+    wire(w, 0, pl, 0)
+    wire(pl, 0, v8, 0)
+    info = "Capture the last %s right now, and make it the capture length." % txt
+    q = box(None, maxclass="live.text", rect=(140 + 70 * k, 620, RECW, 19), inl=1, outl=2, outtypes=["", ""],
+            mode=0, text="\u25cf", texton="\u25cf", fontsize=9.0, fontname=FONT, rounded=6.0,
+            **ann("Capture %s" % txt, info), **pres((104 + CELL * k + SEG + 1, 142, RECW, 19)),
+            **with_colors(param("Capture %d" % nb, "Cap %d" % nb, 2, enum=["off", "on"], info=info), ACCENT))
     pr = box("prepend quick %d" % nb, rect=(140 + 70 * k, 660, 64, 22), inl=1, outl=1)
     wire(q, 0, pr, 0)
     wire(pr, 0, v8, 0)
 
-# hidden: the remembered CAPTURE length (saved with the set)
+# not shown: the length as one value (saved with the set, Push, automation)
+BARS_INFO = "The capture length: what the display highlights and the CAPTURE button takes."
 tb = box(None, maxclass="live.tab", rect=(560, 620, 120, 20), inl=1, outl=3, outtypes=["", "", "float"],
          num_lines_patching=1, num_lines_presentation=1, fontsize=9.0, fontname=FONT, livemode=1,
-         **param("Bars", "Bars", 2, enum=["1", "2", "4", "8", "16"], initial=2, unitstyle=9,
-                 info="Length used by the CAPTURE button"))
+         **param("Bars", "Bars", 2, enum=["1 bar", "2 bars", "4 bars", "8 bars", "16 bars"], initial=2, unitstyle=9,
+                 info=BARS_INFO))
 toprepend(tb, "bars", 560)
 wire(rt, 5, tb, 0)
 
@@ -405,7 +418,7 @@ toprepend(scfg, "sharecfg", 1760)
 BANKS = {"0": {"index": 0, "name": "Capture", "parameters": ["Capture", "Capture 1", "Capture 2", "Capture 4", "Capture 8", "Capture 16", "End", "Destination"]},
          "1": {"index": 1, "name": "Setup", "parameters": ["Undo Capture", "Latency", "Calibrate", "Monitor", "Link mode", "Launch", "Snap", "Padding"]}}
 if MIDI:
-    BANKS["1"]["parameters"] = ["Undo Capture", "Latency", "Calibrate", "Link mode", "Launch", "Snap", "Padding", "-"]
+    BANKS["1"]["parameters"] = ["Undo Capture", "Latency", "Calibrate", "Link mode", "Launch", "Snap", "Padding", "Bars"]
 
 patcher = {
     "patcher": {

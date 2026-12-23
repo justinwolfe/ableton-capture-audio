@@ -138,6 +138,7 @@ function ready() {
     status("Ready. Play, then hit CAPTURE or a length.");
     if (IS_MIDI) noteEpoch();
     startView();
+    if (!lengthsReady) later(300, function () { lengthsReady = true; syncLengths(true); });
     if (!SHARE.started) { SHARE.started = true; later(700, shareStartup); }
 }
 
@@ -158,7 +159,37 @@ function keepListening() {
 
 // ---------------------------------------------------------------- params
 
-function bars(i) { P.bars = BAR_CHOICES[clampInt(i, 0, BAR_CHOICES.length - 1)]; }
+// The capture length. Three ways in: the length buttons ("lengthbtn <bars> <value>"), the hidden Bars value
+// ("bars <index>": the set loading, Push, automation) and the round capture buttons (quick). Setting it
+// captures nothing.
+function setLength(nb) {
+    if (nb !== P.bars) {
+        P.bars = nb;
+        VIEW.sel = null;                // a new length replaces bars picked in the timeline
+        lastInteractT = Date.now();
+        outlet(0, "barsparam", BAR_CHOICES.indexOf(nb));
+    }
+    syncLengths();
+}
+function bars(i) { setLength(BAR_CHOICES[clampInt(i, 0, BAR_CHOICES.length - 1)]); }
+var LENLIT = {}, lengthsReady = false;
+function lengthbtn(nb, v) {
+    nb = +nb; v = +v ? 1 : 0;
+    LENLIT[nb] = v;
+    if (!lengthsReady) return;          // values arriving while the set loads: Bars decides
+    if (v) { if (nb !== P.bars) setLength(nb); }
+    else if (nb === P.bars) later(20, syncLengths);     // clicked the lit one: it stays lit
+}
+// exactly one length button lit
+function syncLengths(all) {
+    if (!lengthsReady) return;
+    for (var k = 0; k < BAR_CHOICES.length; k++) {
+        var nb = BAR_CHOICES[k], want = nb === P.bars ? 1 : 0;
+        if (all !== true && LENLIT[nb] === want) continue;
+        LENLIT[nb] = want;
+        outlet(0, "tp", "script", "send", "Length " + nb, want);
+    }
+}
 // one-tap capture buttons: "quick <bars> <value>"
 // Some footswitches send only "on" when pressed, never "off". Live passes a mapped button's value to the
 // device only when it changes, so after the first press every later one would be lost. Each button is
@@ -172,7 +203,7 @@ function quick(nb, v) {
     releaseButton("Capture " + nb);
     nb = clampInt(nb, 1, 64);
     var k = BAR_CHOICES.indexOf(nb);
-    if (k >= 0) { P.bars = nb; outlet(0, "barsparam", k); }
+    if (k >= 0) setLength(nb);
     pressed(1, nb);
 }
 function endmode(i) { P.endMode = clampInt(i, 0, 2); }

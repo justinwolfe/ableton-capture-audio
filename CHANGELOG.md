@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-23
+- **Choose a length without capturing**: the length buttons (1 bar … 16 bars) now only set the window; the small round button next to each captures that length right away (the old behaviour). The round buttons keep the "Capture 1" … "Capture 16" parameters, so existing mappings still capture. New mappable "Length 1" … "Length 16" set a length from a pad or pedal. Choosing a length clears bars picked in the timeline. `tests/length_test.js`; checked in Live.
+
 ## 2026-12-21
 - **Link: Auto**: one press captures every linked track that was actually playing in those bars. Audio is judged against the track's own learned noise floor (hum, hiss and mic bleed are left out); MIDI tracks count if they have notes. Whichever device you look at says which tracks were captured, or "Nobody was playing". Bars picked by hand in Auto are captured on that track only, whatever the level. Badge: "Auto: playing" / "Auto: quiet".
 - **Undo follows the last press**, not just this device's own last clip: with Sel or Auto, Undo or a double-tap on the mapped device takes back the clips other tracks made. Before, it could undo an older clip on the pressed device.
