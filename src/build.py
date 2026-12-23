@@ -62,7 +62,16 @@ if MIDI:
     mo = box("midiout", rect=(20, 400, 55, 22), inl=1, outl=0)
     wire(mi, 0, mo, 0)
     pmb = box("prepend mb", rect=(80, 50, 70, 22), inl=1, outl=1)
-    wire(mi, 0, pmb, 0)
+    # each byte goes to the script with the beat position at the moment it arrived (read here, not in the
+    # script, which has to wait while Live is busy). Right to left: read the clock first, then send both.
+    tib = box("t i b", rect=(80, 0, 40, 22), inl=1, outl=2, outtypes=["int", "bang"])
+    now_ = box("snapshot~", rect=(160, 20, 65, 22), inl=2, outl=1, outtypes=["float"])
+    pkb = box("pack i f", rect=(80, 25, 60, 22), inl=2, outl=1)
+    wire(mi, 0, tib, 0)
+    wire(tib, 1, now_, 0)
+    wire(now_, 0, pkb, 1)
+    wire(tib, 0, pkb, 0)
+    wire(pkb, 0, pmb, 0)
     zero = box("sig~ 0.", rect=(20, 250, 50, 22), inl=1, outl=1, outtypes=["signal"])
     pin = None
 else:
@@ -121,6 +130,8 @@ else:
     wire(mxl, 0, lsn, 0)
     wire(lsn, 0, plv, 0)
 wire(addp, 0, rec, 2)
+if MIDI:
+    wire(addp, 0, now_, 0)
 ring = box("buffer~ ---capring 2000 3", rect=(460, 300, 160, 22), inl=1, outl=2, outtypes=["float", "bang"])
 calb = box("buffer~ ---capcal 100 2", rect=(460, 360, 160, 22), inl=1, outl=2, outtypes=["float", "bang"])
 outb = box("buffer~ ---capout 100 2", rect=(460, 330, 160, 22), inl=1, outl=2, outtypes=["float", "bang"])
@@ -432,15 +443,15 @@ wp = box("prepend winstate", rect=(120, 130, 110, 22), inl=1, outl=1)
 wx = box("t l i", rect=(120, 100, 50, 22), inl=1, outl=2, outtypes=["", "int"])
 wg = box("gate 1 0", rect=(260, 130, 60, 22), inl=2, outl=1)
 wb = box("r capaudio_bus", rect=(300, 100, 100, 22), inl=0, outl=1)
-wv = box(None, maxclass="v8ui", rect=(20, 180, 380, 300), inl=1, outl=1, filename="none", parameter_enable=0, border=0,
-         textfile={"text": wcode, "filename": "none", "flags": 0, "embed": 1, "autowatch": 0}, **pres((0, 0, 380, 300)))
+wv = box(None, maxclass="v8ui", rect=(20, 180, 560, 320), inl=1, outl=1, filename="none", parameter_enable=0, border=0,
+         textfile={"text": wcode, "filename": "none", "flags": 0, "embed": 1, "autowatch": 0}, **pres((0, 0, 560, 320)))
 wc = box("closebang", rect=(450, 100, 70, 22), inl=1, outl=1, outtypes=["bang"])
 wo = box(None, maxclass="outlet", rect=(450, 140, 30, 30), inl=1, outl=0, comment="")
 for a_, b_, c_, d_ in [(wi, 0, wr, 0), (wr, 0, wt, 0), (wr, 1, wx, 0), (wx, 1, wg, 0), (wx, 0, wp, 0), (wp, 0, wv, 0),
                        (wb, 0, wg, 1), (wg, 0, wv, 0), (wc, 0, wo, 0)]:
     wire(a_, b_, c_, d_)
 wsub = {"fileversion": 1, "appversion": {"major": 9, "minor": 1, "revision": 5, "architecture": "x64", "modernui": 1},
-        "classnamespace": "box", "rect": [200.0, 200.0, 380.0, 300.0], "openrect": [0.0, 0.0, 380.0, 300.0],
+        "classnamespace": "box", "rect": [200.0, 200.0, 560.0, 320.0], "openrect": [0.0, 0.0, 560.0, 320.0],
         "openinpresentation": 1, "toolbarvisible": 0, "statusbarvisible": 0, "enablehscroll": 0, "enablevscroll": 0,
         "gridsize": [8.0, 8.0], "boxes": boxes, "lines": lines}
 boxes, lines = _main

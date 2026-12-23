@@ -41,7 +41,7 @@ Live pauses for a moment when it makes a track (under a second for a plain audio
 - MIDI: duplicate the instrument track, remove Capture Notes from the copy, set its input to **No Input**.
 
 ## 2d. The floating window
-Press **Window** (top right of any Capture device's display) for one floating window that covers the whole set: which inputs are playing, the capture length, CAPTURE and Undo. Any device's Window button opens and closes the same one, and it can be mapped. It comes back where you left it while the set is open; after reopening the set it starts in the default place.
+Press **Window** (top right of any Capture device's display) for one floating window that covers the whole set: a lane per input with its last 16 bars, the capture length, CAPTURE and Undo. Drag across lanes to pick bars and tracks, then CAPTURE. Any device's Window button opens and closes the same one, and it can be mapped. It comes back where you left it while the set is open; after reopening the set it starts in the default place.
 
 ## 3. Map your buttons
 

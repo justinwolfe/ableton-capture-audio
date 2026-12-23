@@ -1,6 +1,12 @@
 # Changelog
 
 ## 2026-12-23
+- **Window: a lane per track.** The last 16 bars of every input on one timeline, waveforms for audio and notes for MIDI, with the bars a press would take highlighted on the tracks it would take them from. Bigger window (560 × 320).
+- **Window: pick bars and tracks.** Drag across lanes to select a block, click a lane for one track from that bar on, or drag along the bar numbers for every track that was playing. CAPTURE (any device, pad or pedal) or a double-click takes the selection; Undo takes all of it back. Works while playing and when stopped; Snap applies; starting playback clears a selection.
+- **Fixed: Capture Notes forgot its notes when playback stopped** if its device wasn't on screen (since the 2026-12-20 performance work), so capturing after a stop said "no notes". Notes from the first second after pressing play are kept too.
+- **Fixed: notes played while Live was making a track were bunched together.** Notes are now stamped with the clock the moment they arrive, in the patch. Test clip on the beat: spread ±2 ms → none measurable, also across a new-layer pause.
+- The device's play/stop and tempo listeners are checked every 5 s and restarted if they stop reporting.
+- Cost, measured in Live with four devices: window closed < 1 ms/s per device; open ~1.5 ms/s per device + 27 ms/s for drawing.
 - **Floating window**: "Window" on any Capture device opens one window for the whole set: big readout, a playing/quiet row per input track, capture length, CAPTURE and Undo. Stays above Live and works in full screen; clicking it leaves the spacebar with Live. Any device's button toggles the same window. Checked in Live on isolated test tracks and `tests/window_test.js`.
 - **Fixed a leak that slowed Live down the longer a set was open**: objects used to talk to Live were left behind when garbage-collected, and each one was called on every track change. Adding a track in the same 31-track set: 2.1–2.9 s after half an hour with the old build → 0.36–0.39 s; a complete new-layer capture pauses Live for about 0.9 s. Live's log no longer fills up (590 MB in half an hour before). Details in DEVELOPER.md.
 - **One capture length for the whole set**: choosing a length (or using a round capture button) on any device changes it on every Capture Audio and Capture Notes in the set, whatever their Link setting. A set saved with different lengths settles on the most common one when it opens. No Own switch. `tests/shared_length_test.js`; checked in Live on the default template's five devices.

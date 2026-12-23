@@ -135,7 +135,7 @@ function samplerate(v) {
 
 function ready() {
     log("ready()");
-    deviceReady = true;
+    deviceReady = true; SONG.readyT = Date.now();
     ensureNames();
     keepListening();
     status("Ready. Play, then hit CAPTURE or a length.");
@@ -436,6 +436,7 @@ function pressed(v, nb) {
         tapTask = null;
         if (VIEW.pending && VIEW.pendingJob) { captureNow(Enow); return; }
         if (VIEW.sel) { commitSelection(); return; }
+        if (winSel()) { commitWinSel(); return; }
         trigger(undefined, Eauto);
     });
 }
@@ -578,7 +579,7 @@ function trigger(nbOverride, eOverride, onlyHere) {
     var E = eOverride !== undefined ? eOverride : predictEnd(musical, bl, info.playing, nb);
     var job = { origin: uid, id: uid + "_" + now36(), E: E, bars: nb, barLen: bl, mode: P.group, force: P.group !== 3 };
     if (P.group === 3 && onlyHere) { job.mode = 0; job.force = true; }     // bars picked by hand: just this track
-    handledJobs[job.id] = 1;
+    handledJobs[job.id] = 1; WINSEL = null;
     noteJob(job.id, job.mode, nb);
     if (job.mode > 0) messnamed(BUS, "job", job.origin, job.id, job.E, job.bars, job.barLen, P.group);
     if (P.group === 2 && !selectedIsMine()) {
@@ -593,6 +594,7 @@ function now36() { return Date.now().toString(36); }
 // global capture from another (linked) device
 function job(origin, id, E, nb, bl, mode) {
     if (origin === uid || handledJobs[id]) return;
+    WINSEL = null;
     if (P.group === 0) return;
     mode = mode === undefined ? 1 : +mode;
     noteJob(id, mode, +nb);
@@ -713,7 +715,7 @@ function doCaptureInner(j) {
         log("auto:", J.on ? "capture" : "skip", J.why, "floor", J.floor.toFixed(1), "thr", J.thr.toFixed(1), "sec", J.sec.toFixed(1));
         tellVerdict(j.id, J.on ? 1 : 0);
         if (!J.on) { status("Not playing here (" + J.why + "), skipped"); return; }
-    }
+    } else tellVerdict(j.id, 1);
 
     // copy audio (loudness is judged on the window only)
     OUT.send("sizeinsamps", len);
@@ -1216,9 +1218,12 @@ function startView() {
 // (observers), instead of the display asking 25 times a second. Song position comes from our own beat
 // clock (the ring's beat channel); Live's current_song_time is only read about once a second, and right
 // away when the transport starts/stops or the position jumps, as the reference for unwrapping it.
-var SONG = { ok: false, tempo: 120, num: 4, den: 4, playing: false, cst: 0, cstT: 0, resync: true, selDirty: true, obs: [] };
+var SONG = { ok: false, tempo: 120, num: 4, den: 4, playing: false, cst: 0, cstT: 0, resync: true, selDirty: true, obs: [], readyT: 0, playT: 0, checkT: 0, bad: 0 };
+// Objects made while Live is still loading the device never report anything, so wait a little, and
+// compare with Live every 5 s: if the observers have gone deaf, make new ones.
 function songObservers() {
     if (SONG.ok) return true;
+    if (!deviceReady || Date.now() - SONG.readyT < 1500) return false;
     if (!viewSong || +viewSong.id === 0) { viewSong = new LiveAPI("live_set"); if (+viewSong.id === 0) return false; }
     SONG.tempo = getNum(viewSong, "tempo");
     SONG.num = getNum(viewSong, "signature_numerator") || 4;
@@ -1234,10 +1239,22 @@ function songObservers() {
     watch("live_set", "tempo", function (v) { if (+v > 0) SONG.tempo = +v; });
     watch("live_set", "signature_numerator", function (v) { if (+v > 0) SONG.num = +v; });
     watch("live_set", "signature_denominator", function (v) { if (+v > 0) SONG.den = +v; });
-    watch("live_set", "is_playing", function (v) { SONG.playing = +v ? true : false; SONG.resync = true; });
+    watch("live_set", "is_playing", function (v) { SONG.playing = +v ? true : false; SONG.resync = true; if (SONG.playing) { SONG.playT = Date.now(); WINSEL = null; } });
     watch("live_set view", "selected_track", function () { SONG.selDirty = true; });
     SONG.ok = true;
     return true;
+}
+function checkObservers() {
+    if (!SONG.ok) { songObservers(); return; }
+    if (Date.now() - SONG.checkT < 5000) return;
+    SONG.checkT = Date.now();
+    var p = getNum(viewSong, "is_playing") ? true : false;
+    if (p === SONG.playing) { SONG.bad = 0; return; }
+    if (++SONG.bad < 2) { SONG.checkT -= 4000; return; }   // could be the moment it changed: look again in a second
+    log("observers restarted");
+    for (var i = 0; i < SONG.obs.length; i++) try { SONG.obs[i].id = 0; } catch (e) { }
+    SONG.obs = []; SONG.ok = false; SONG.bad = 0; SONG.resync = true;
+    songObservers();
 }
 function resyncSongTime() {
     SONG.cst = getNum(viewSong, "current_song_time"); SONG.cstT = Date.now(); SONG.resync = false;
@@ -1254,6 +1271,7 @@ var lastPaintT = 0, lastFrameT = 0, lastInteractT = 0;
 function viewFrame() {
     var now = Date.now();
     releaseLive();
+    try { checkObservers(); } catch (e) { }
     var visible = now - lastPaintT < 400;
     var busy = VIEW.work || VIEW.pending || VIEW.drag || (VIEW.flash && now - VIEW.flash.t < 5000) || now - lastInteractT < 1500;
     var interval = !visible ? 1000 : (SONG.playing || busy) ? 40 : 120;
@@ -1372,6 +1390,9 @@ function barRange(S, E, bl, cap) {
 function viewState() {
     var now = Date.now(), bl = VIEW.bl;
     if (!VIEW.ok) return { big: "Starting", small: VIEW.status || "" , btn: "CAPTURE" };
+    var ws = winSel();
+    if (ws && !VIEW.sel && !VIEW.pending && !VIEW.work && !(VIEW.flash && now - VIEW.flash.t < 3000))
+        return { big: "Selection \u00b7 " + plural(ws.n), small: barRange(ws.S, ws.E, bl, true) + "  \u00b7  picked in the window" + (ws.mine ? "" : ", not this track"), btn: "CAPTURE SEL", inactive: !ws.mine };
     if (P.group === 2 && VIEW.selMine === false && !VIEW.pending)
         return { big: "Inactive", small: "Track not selected (Link: Sel)", btn: "CAPTURE " + P.bars, inactive: true };
     if (VIEW.work && now - VIEW.work.t > 45000) VIEW.work = null;      // never stay stuck
@@ -1443,7 +1464,7 @@ function paint() {
     var right = VIEW.now + 0.6 * bl, left = right - WINDOW_BARS * bl, ppb = W / (right - left);
     var X = function (beat) { return (beat - left) * ppb; };
     var nowX = X(VIEW.now), E = VIEW.E, S = E - P.bars * bl;
-    var SEL = VIEW.sel, hov = SEL || VIEW.drag ? null : hoverTarget(left, ppb);
+    var SEL = VIEW.sel || (winSel() && winSel().mine ? winSel() : null), hov = SEL || VIEW.drag ? null : hoverTarget(left, ppb);
 
     // the region a press would take (or the selection, or the waiting capture)
     var W0 = VIEW.work && VIEW.work.S !== undefined ? VIEW.work : null;   // being saved right now
@@ -1616,6 +1637,7 @@ function onclick(x, y) {
     lastInteractT = Date.now();
     if (!VIEW.ok) return;
     VIEW.drag = { x0: x, moved: false };
+    if (winSel()) { WINSEL = null; messnamed(BUS, "wselect", 0, 0, 0, 0); }   // the latest selection counts
     var b = beatAtX(x);
     if (VIEW.sel && b >= VIEW.sel.S && b < VIEW.sel.E) return;   // clicking inside keeps it (so double-click commits it)
     VIEW.sel = selectionFromClick(x);
@@ -1847,7 +1869,7 @@ var SUSTAINED = {};           // ch -> [notes released while the pedal was down]
 var noteSeq = 0, cutSeq = 0, epochRaw = null;
 var MAX_NOTES = 20000;
 var mbuf = [], mstat = 0;
-var lastRaw = null, lastRawT = 0;
+var lastRaw = null, lastRawT = 0, lastRawPlaying = false;
 
 function cstGuess() {
     if (VIEW.cstT) return VIEW.cst + (VIEW.playing ? (Date.now() - VIEW.cstT) * VIEW.tempo / 60000 : 0);
@@ -1863,23 +1885,39 @@ function rawNow() {
 }
 // a new pass over the song: earlier notes can't be captured any more
 function noteEpoch(raw) {
-    cutSeq = noteSeq;
+    cutSeq = noteSeq; LANE.reset = true;
     epochRaw = raw === undefined ? rawNow() : raw;
+}
+// Off screen the position is only looked at once a second, so playback may have started somewhere else a
+// moment ago: history starts there, and notes played since belong to the new pass.
+function noteJump(raw) {
+    var since = SONG.playing && SONG.playT > lastRawT ? (Date.now() - SONG.playT) * VIEW.tempo / 60000 : 0;
+    noteEpoch(raw - since);
+    if (!since) return;
+    for (var i = NOTES.length - 1; i >= 0 && NOTES[i].t >= SONG.playT; i--) {
+        var n = NOTES[i], d = unwrap(n.s, raw) - n.s;
+        if (n.s + d < raw - since - 0.3 || n.s + d > raw + 0.3) break;
+        n.s += d; if (n.e !== null) n.e += d;
+        cutSeq = n.q;
+    }
 }
 // called from the display task: watch for jumps in song position
 function watchJumps(raw, playing) {
     if (raw === null) return;
     if (epochRaw === null) epochRaw = raw;        // history starts when the clock first runs
     if (lastRaw !== null) {
-        var dt = (Date.now() - lastRawT) / 1000, expect = playing ? dt * VIEW.tempo / 60 : 0;
-        if (raw < lastRaw - 0.25 || raw > lastRaw + expect + 1) noteEpoch(raw);
+        // it was playing for some of the time since the last look, if it is or was playing
+        var dt = (Date.now() - lastRawT) / 1000, expect = playing || lastRawPlaying ? dt * VIEW.tempo / 60 : 0;
+        if (raw < lastRaw - 0.25 || raw > lastRaw + expect + 1) noteJump(raw);
     }
-    lastRaw = raw; lastRawT = Date.now();
+    lastRaw = raw; lastRawT = Date.now(); lastRawPlaying = playing;
 }
 
-// raw MIDI bytes from midiin
-function mb(b) {
-    b = +b;
+// raw MIDI byte, and the beat (0-64) the patch read off the clock the moment it arrived. Reading the clock
+// here instead would be late whenever Live is busy: notes played while it makes a track would bunch up.
+var mbeat;
+function mb(b, beat) {
+    b = +b; mbeat = beat;
     if (b >= 0xF8) return;                         // realtime: ignore
     if (b >= 0x80) { mstat = b; mbuf = []; if (b >= 0xF0) mstat = 0; return; }
     if (!mstat) return;
@@ -1892,10 +1930,15 @@ function mb(b) {
 
 function midiEvent(type, ch, a, b) {
     if (type !== 0x90 && type !== 0x80 && !(type === 0xB0 && a === 64)) return;
-    var t = rawNow();
+    if (SONG.ok && SONG.resync) {                  // playback just started: maybe somewhere else in the song
+        resyncSongTime();
+        VIEW.cst = SONG.cst; VIEW.cstT = SONG.cstT; VIEW.tempo = SONG.tempo; VIEW.playing = SONG.playing;
+        watchJumps(rawNow(), SONG.playing);
+    }
+    var t = mbeat === undefined ? rawNow() : unwrap(+mbeat, cstGuess());
     if (t === null) return;
     if (type === 0x90 && b > 0) {
-        var n = { s: t, e: null, p: a, v: b, q: noteSeq++ };
+        var n = { s: t, e: null, p: a, v: b, q: noteSeq++, t: Date.now() };
         NOTES.push(n);
         var k = ch + ":" + a;
         (ACTIVE[k] = ACTIVE[k] || []).push(n);
@@ -1958,6 +2001,7 @@ function doCaptureNotes(j) {
         return;
     }
     var notes = notesIn(S, j.E, latB, P.pad * j.barLen, raw - latB);   // notes from before a jump are already excluded
+    if (j.mode === 3 && j.force) tellVerdict(j.id, notes.inWindow ? 1 : 0);
     if (!notes.inWindow) { status(j.force ? "No notes in those bars" : "No notes here, skipped (linked capture)"); return; }
     VIEW.last = { S: S, E: j.E, t: Date.now(), bars: j.bars };
     placeNotes(notes, { job: j.id, bars: j.bars, barLen: j.barLen, S: S, E: j.E });
@@ -2250,7 +2294,49 @@ function shareStartup() {
 // hugely: a humming bass input idles at -38 dB, louder than a guitar strummed into a nearby vocal mic.
 var LEV_N = 3000, LEV = new Float32Array(LEV_N), levI = 0, levCount = 0;
 function toDb(x) { return x > 1e-7 ? 20 * Math.log(x) / Math.LN10 : -140; }
-function lev(x) { LEV[levI] = toDb(+x); levI = (levI + 1) % LEV_N; if (levCount < LEV_N) levCount++; }
+function lev(x) {
+    var i = levI;
+    LEV[i] = toDb(+x); levI = (levI + 1) % LEV_N; levTotal++; if (levCount < LEV_N) levCount++;
+    try { levStamp(i); } catch (e) { LEVP[i] = NaN; }
+}
+// Where in the song each level was heard (beats, before latency), for the window's lanes. NaN = stopped.
+// Never calls into Live except for one position read every 5 s.
+var LEVP = new Float64Array(LEV_N).fill(NaN), levTotal = 0;
+var LANE = { reset: true, sent: 0, last: null, lastT: 0, run: false, gap: null };
+function levStamp(i) {
+    LEVP[i] = NaN;
+    if (!RING || !sr || !SONG.ok) return;      // (observers are started from viewFrame, not here)
+    if (!SONG.playing) { LANE.run = false; return; }
+    if (SONG.resync || Date.now() - SONG.cstT > 5000) resyncSongTime();
+    var h = readHead();
+    if (h === null) return;
+    var raw = unwrap(arr(RING.peek(3, mod(h - 1, frames()), 1))[0], songTimeRef()), t = Date.now(), step = SONG.tempo / 600;
+    if (LANE.last !== null) {
+        var d = raw - LANE.last - (LANE.run ? (t - LANE.lastT) * SONG.tempo / 60000 : 0);
+        if (Math.abs(d) > 0.6) levJump(d);
+        else if (LANE.run) {
+            // Live froze (it was making a track): the levels it held back now arrive all at once. Spread them out.
+            var moved = raw - LANE.last;
+            if (moved > 1.8 * step) LANE.gap = { n: levTotal - 1, p: LANE.last };
+            else if (LANE.gap && moved < 0.3 * step) {
+                var c = levTotal - LANE.gap.n;
+                for (var k = 1; k <= c; k++) LEVP[mod(i - c + k, LEV_N)] = LANE.gap.p + (raw - LANE.gap.p) * k / c - step;
+                LANE.reset = true; LANE.lastT = t; LANE.last = raw;
+                return;
+            } else LANE.gap = null;
+        }
+    }
+    LEVP[i] = raw - step;                    // the 100 ms that just ended
+    LANE.last = raw; LANE.lastT = t; LANE.run = true;
+}
+// The song position jumped. A capture reads straight back through the recording, so after a jump of whole
+// bars (a loop brace) what came before still lines up: move it along. After any other jump it doesn't.
+function levJump(d) {
+    var bl = SONG.num * 4 / SONG.den, k = Math.round(d / bl) * bl;
+    if (Math.abs(d - k) < 0.3) for (var i = 0; i < LEV_N; i++) LEVP[i] += k;
+    else LEVP.fill(NaN);
+    LANE.reset = true; LANE.gap = null;
+}
 function percentile(a, p) {
     var b = Array.prototype.slice.call(a).sort(function (x, y) { return x - y; });
     return b.length ? b[Math.max(0, Math.min(b.length - 1, Math.floor(p * b.length)))] : -140;
@@ -2344,7 +2430,7 @@ function autoNames(minV) {
     return a.sort(function (x, y) { return x.n - y.n; }).map(function (x) { return x.name; }).join(", ");
 }
 function verdict(id, from, v, name) {
-    if (!JOB || JOB.id !== id || JOB.undone || P.group === 0) return;
+    if (!JOB || JOB.id !== id || JOB.undone || (P.group === 0 && !JOB.hand)) return;
     v = +v;
     var g = JOB.got[from] || (JOB.got[from] = { n: JOB.order++ });
     g.v = v; g.name = String(name);
@@ -2356,8 +2442,8 @@ function verdict(id, from, v, name) {
         JOB.check = true;
         later(1500, function () {
             if (!JOB || JOB.id !== id || JOB.undone || autoNames(1)) return;
-            VIEW.flash = { kind: "failed", t: Date.now(), text: "Nobody was playing", btn: "NOTHING",
-                           sub: "Drag over bars, then CAPTURE, to keep them anyway" };
+            VIEW.flash = { kind: "failed", t: Date.now(), text: JOB.hand ? "Nothing in those bars" : "Nobody was playing", btn: "NOTHING",
+                           sub: JOB.hand ? "Try other bars or tracks" : "Drag over bars, then CAPTURE, to keep them anyway" };
         });
     }
 }
@@ -2405,10 +2491,11 @@ function winclosed() {                   // also when it's closed with its own c
     outlet(0, "wtp", "state", 0, uid);
 }
 function winopen(origin) {
+    LANE.reset = true;
     if (origin !== uid && WIN.open) closeWindow();
     heardWindow(origin);
 }
-function wingone(origin) { if (WHO.open === origin) WHO.open = null; }
+function wingone(origin) { if (WHO.open === origin) { WHO.open = null; WINSEL = null; } }
 function winBeat() {
     if (!WIN.open) return;
     messnamed(BUS, "watch", uid);
@@ -2447,12 +2534,13 @@ function sendRow() {
     var pj = VIEW.pendingJob, phase = VIEW.work ? 2 : pj ? 1 : MINE && now - MINE.t < 4000 ? MINE.k : 0;
     messnamed(BUS, "row", uid, WATCH.name || "-", MODE, WATCH.idx, autoLive() ? 1 : 0, Math.round(level * 10) / 10, phase,
               pj ? pj.E : 0, pj ? pj.bars : JOB ? JOB.bars : P.bars, P.group === 2 && VIEW.selMine === false ? 1 : 0, MINE ? MINE.layer : "-");
+    sendLane();
     if (!WIN.open) return;
     if (SONG.resync || now - SONG.cstT > 1000) resyncSongTime();
     var info = { tempo: SONG.tempo, cst: songTimeRef(), playing: SONG.playing }, n = newest(info), bl = SONG.num * 4 / SONG.den;
     if (n) {
         var p = n.pos - latencyBeats(info, true), E = predictEnd(p, bl, SONG.playing, P.bars);
-        messnamed(BUS, "wpos", uid, p, SONG.tempo, SONG.playing ? 1 : 0, bl, P.bars, E - P.bars * bl, E, P.group);
+        messnamed(BUS, "wpos", uid, p, SONG.tempo, SONG.playing ? 1 : 0, bl, P.bars, E - P.bars * bl, E, P.group, P.snap);
     }
     if (VIEW.flash && VIEW.flash !== WIN.flash) { WIN.flash = VIEW.flash; messnamed(BUS, "wsay", uid, VIEW.flash.kind, VIEW.flash.text, VIEW.flash.sub || "-"); }
 }
@@ -2462,6 +2550,7 @@ function wcmd(target, cmd, v) {
     if (cmd === "open") { if (!WIN.open) openWindow(); return; }
     if (cmd === "close") { closeWindow(); return; }
     if (cmd === "cap") pressed(1);
+    else if (cmd === "capsel") { if (winSel()) commitWinSel(); }
     else if (cmd === "undo") takeBack();
     else if (cmd === "len") setLength(+v);
     winSoon();
@@ -2471,6 +2560,69 @@ function wsel(target) {                  // a click on this track's row selects 
     var t = sourceTrack();
     if (t.api) live("live_set view").set("selected_track", "id", t.api.id);
 }
+// What this track played, for its lane in the window: only what's new since last time, or everything in
+// view after `reset`. Numbers only: every new word sent through Max stays in memory for good.
+//   lane  <device> <reset> <beats per level> <beat dB> ...             audio
+//   notes <device> <reset> <id pitch start length velocity> ...        MIDI (length -1: still held)
+var LANE_BARS = 18;
+function sendLane() {
+    var span = LANE_BARS * SONG.num * 4 / SONG.den, latB = latencyBeats({ tempo: SONG.tempo }, true), first = LANE.reset, a = [], i;
+    var rnd = function (x) { return Math.round(x * 1000) / 1000; };
+    LANE.reset = false;
+    var send = function (sel, head, size) {
+        for (var k = 0; k < a.length || first; k += size) {
+            messnamed.apply(null, [BUS, sel, uid, first ? 1 : 0].concat(head, a.slice(k, k + size)));
+            first = false;
+        }
+    };
+    if (IS_MIDI) {
+        var raw = rawNow();
+        if (raw === null) { LANE.reset = first; return; }
+        for (i = NOTES.length - 1; i >= 0; i--) {
+            var n = NOTES[i];
+            if (n.q < cutSeq || n.s < raw - span - 64) break;
+            if ((n.e === null ? raw : n.e) < raw - span) continue;
+            var st = n.e === null ? 1 : 2;
+            if (!first && n.w === st) continue;
+            n.w = st;
+            a.push(n.q, n.p, rnd(n.s - latB), n.e === null ? -1 : rnd(Math.max(0, n.e - n.s)), n.v);
+        }
+        send("notes", [], 200);
+        return;
+    }
+    var from = first ? levTotal - levCount : Math.max(LANE.sent, levTotal - levCount), lo = LANE.last === null ? 0 : LANE.last - span;
+    for (i = from; i < levTotal; i++) {
+        var p = LEVP[i % LEV_N];
+        if (p >= lo) a.push(rnd(p - latB), Math.round(LEV[i % LEV_N]));   // NaN (stopped) fails the test
+    }
+    LANE.sent = levTotal;
+    send("lane", [rnd(SONG.tempo / 600)], 200);
+}
+
+// Bars and tracks picked by hand in the window. Every device knows about it, so any CAPTURE button, pad or
+// pedal takes it. soft: picked on the ruler (all tracks), so tracks that weren't playing are left out.
+var WINSEL = null;       // { S, E, n, soft, devs, mine }
+function wselect(S, E, n, soft) {
+    if (!+n) { WINSEL = null; return; }
+    var devs = Array.prototype.slice.call(arguments, 4).map(String);
+    WINSEL = { S: +S, E: +E, n: +n, soft: +soft, devs: devs, mine: devs.indexOf(uid) >= 0 };
+    VIEW.sel = null;
+}
+function winSel() { return WINSEL && WHO.open && Date.now() - WHO.t < 6000 ? WINSEL : null; }
+function commitWinSel() {
+    var w = WINSEL, a = [uid, uid + "_" + now36(), w.E, w.n, (w.E - w.S) / w.n, w.soft].concat(w.devs);
+    messnamed.apply(null, [BUS, "wjob"].concat(a));
+    wjob.apply(null, a);
+}
+function wjob(origin, id, E, n, bl, soft) {
+    if (handledJobs[id]) return;
+    handledJobs[id] = 1; WINSEL = null;
+    noteJob(id, 3, +n); JOB.hand = true;
+    if (Array.prototype.slice.call(arguments, 6).map(String).indexOf(uid) >= 0)
+        schedule({ origin: origin, id: id, E: +E, bars: +n, barLen: +bl, mode: 3, force: !+soft });
+}
 function row() { }
+function lane() { }
+function notes() { }
 function wpos() { }
 function wsay() { }

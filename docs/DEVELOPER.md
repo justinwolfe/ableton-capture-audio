@@ -105,6 +105,13 @@ Live keeps a path listener per `LiveAPI` object. When V8 garbage-collects one th
 - `winopen`/`wingone` + the 2 s `watch` heartbeat tell every device who shows it (`WHO`). Any Window button closes the open one, or asks the device that had it last to open it (Max keeps a window's place per device), falling back to its own after 100 ms.
 - While `watch` keeps coming, each device sends a `row` (200 ms playing, 500 ms stopped); the host adds `wpos` (position and the bars a press would take) and `wsay` (results). No heartbeat, no messages: a closed window costs nothing.
 - The window sends `wcmd <host> cap|undo|len` and `wsel <device>`.
+- **Lanes:** `sendLane()` sends only what's new since the last tick (`lane`: beat + dB pairs, from the same 100 ms levels Link: Auto uses, stamped by `levStamp()`; `notes`: id, pitch, start, length, velocity), and everything in view after `LANE.reset` (window opened, position jumped). Numbers only, since Max never frees symbols. No audio is read.
+- `levJump()`: a capture reads straight back through the ring, so after a jump of whole bars (loop brace) the earlier levels move along with it; after any other jump they're dropped.
+- **Selection:** `wselect S E bars soft <devices…>` reaches every device (`WINSEL`), so any CAPTURE commits it: `commitWinSel()` → `wjob origin id E bars barLen soft <devices…>`. It runs as mode 3 (verdicts, shared Undo) with `force` unless `soft` (picked on the ruler: silent tracks skipped). The latest selection wins, device or window. Link Off devices can be picked too.
+- To look at the window without Live: stub `mgraphics` onto a canvas and call `row`/`wpos`/`lane`/`notes`, then `paint()`.
+- `tests/select_test.js` covers block captures, level stamping, and keyboard history around stop/start.
+- `songObservers()` must not run until 1.5 s after `ready()`: observers made earlier are dead in Live and never report. `checkObservers()` is the safety net.
+- **MIDI time stamps:** `midiin → t i b → snapshot~ (beat clock) → pack → mb`. Reading the clock in the script instead is late whenever Live's main thread is busy.
 - Boxes earlier in the `boxes` list are drawn in front, so the Window button is moved to the start.
 - `tests/window_test.js` covers the open/close logic.
 
