@@ -10,7 +10,7 @@ function makeDevice(name, kind, params) {
   const stub = new Proxy(function () {}, { get: (t, k) => k === Symbol.toPrimitive ? () => 0 : stub, apply: () => stub, construct: () => stub });
   const ctx = {
     console, Math, JSON, Date: { now: () => clock }, Float32Array, Uint8Array, Float64Array, Array, Object, String, Number, isNaN, parseInt, parseFloat,
-    post() {}, outlet(o, ...a) { d.sent.push(a); if (a[0] === 'tp' && a[1] === 'script' && a[2] === 'send') { d.params[a[3]] = a[4]; deliverParam(d, a[3], a[4]); } },
+    post() {}, outlet(o, ...a) { d.sent.push(a); if (a[0] === 'barsparam') { d.params['Bars'] = a[1]; deliverParam(d, 'Bars', a[1]); } if (a[0] === 'tp' && a[1] === 'script' && a[2] === 'send') { d.params[a[3]] = a[4]; deliverParam(d, a[3], a[4]); } },
     messnamed(bus, sel, ...a) { for (const x of devices) later(0, () => { if (typeof x.ctx[sel] === 'function') x.ctx[sel](...a); }); },
     LiveAPI: function () { return { id: 0, get() { return [0]; }, getcount() { return 0; }, call() {}, set() {} }; },
     Task: function (fn) { return { interval: 0, repeat() {}, cancel() {}, schedule() {} }; },
@@ -26,9 +26,10 @@ function makeDevice(name, kind, params) {
   return d;
 }
 // a control's value reaching the script, as Live would deliver it
-const HANDLER = { 'Latency': 'latency', 'Monitor': 'hear', 'Link mode': 'link', 'Launch': 'launch', 'Snap': 'snap', 'Padding': 'padding', 'Shared setup': 'sharecfg' };
+const HANDLER = { 'Latency': 'latency', 'Monitor': 'hear', 'Link mode': 'link', 'Launch': 'launch', 'Snap': 'snap', 'Padding': 'padding', 'Bars': 'bars', 'Shared setup': 'sharecfg' };
 function deliverParam(d, name, v) {
   if (name.startsWith('Own ')) { const key = { 'Own Latency': 'latency', 'Own Monitor': 'monitor', 'Own Link': 'link', 'Own Launch': 'launch', 'Own Snap': 'snap', 'Own Pad': 'pad' }[name]; later(0, () => d.ctx.own(key, v)); return; }
+  if (/^Length /.test(name)) { later(0, () => d.ctx.lengthbtn(+name.slice(7), v)); return; }
   if (HANDLER[name]) later(0, () => d.ctx[HANDLER[name]](v));
 }
 function load(d) {  // stored values arrive, then the device is ready

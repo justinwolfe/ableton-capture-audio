@@ -168,6 +168,7 @@ function setLength(nb) {
         VIEW.sel = null;                // a new length replaces bars picked in the timeline
         lastInteractT = Date.now();
         outlet(0, "barsparam", BAR_CHOICES.indexOf(nb));
+        shareChanged("bars", BAR_CHOICES.indexOf(nb));      // every device in the set follows
     }
     syncLengths();
 }
@@ -2049,7 +2050,7 @@ function drawNotes(g, C, X, left, right, top, bot, regS, regE, st) {
 // devices tell each other about changes over the bus:
 //   shared <origin> <kind> <key> <value>         a shared setting changed on one device
 //   hello <origin> <kind> <req>                  "tell me your settings" -> each device answers with
-//   state <target> <req> <from> <kind> <est> <6 values> <6 own flags>
+//   state <target> <req> <from> <kind> <est> <values> <own flags>   (one each per SHARE_KEYS)
 // est = "established": the device was already set up when the set loaded, or has been running > 3 s.
 // Startup (shareStartup, 0.7 s after load):
 //  - established peers exist: take their shared values for every setting this device doesn't own
@@ -2057,11 +2058,13 @@ function drawNotes(g, C, X, left, right, top, bot, regS, regE, st) {
 //  - none (the set is loading): a device that was already set up does nothing; a device from before
 //    shared settings (first load after the update) compares with the others loading with it: the value
 //    most devices have becomes shared, and a device that differs keeps its value as "Own".
-var SHARE_KEYS = ["latency", "monitor", "link", "launch", "snap", "pad"];
-var SHARE_VARNAME = { latency: "Latency", monitor: "Monitor", link: "Link mode", launch: "Launch", snap: "Snap", pad: "Padding" };
-var SHARE_DEFAULT = { latency: IS_MIDI ? 0 : 56.75, monitor: 0, link: 1, launch: 1, snap: 1, pad: 2 };
+// "bars", the capture length, is shared too, always: it has no Own switch. Keep it last: devices from before
+// it send and expect only the first six.
+var SHARE_KEYS = ["latency", "monitor", "link", "launch", "snap", "pad", "bars"];
+var SHARE_VARNAME = { latency: "Latency", monitor: "Monitor", link: "Link mode", launch: "Launch", snap: "Snap", pad: "Padding", bars: "Bars" };
+var SHARE_DEFAULT = { latency: IS_MIDI ? 0 : 56.75, monitor: 0, link: 1, launch: 1, snap: 1, pad: 2, bars: 2 };
 var SHARE = { started: false, ready: false, readyT: 0, cfg: 0, cfgAtLoad: null, collect: null,
-              own: { latency: 0, monitor: 0, link: 0, launch: 0, snap: 0, pad: 0 } };
+              own: { latency: 0, monitor: 0, link: 0, launch: 0, snap: 0, pad: 0, bars: 0 } };
 
 function shareApplies(key) { return !(IS_MIDI && key === "monitor"); }
 function shareByKind(key) { return key === "latency" || key === "monitor"; }
@@ -2073,6 +2076,7 @@ function shareCur(key) {
         case "launch": return P.launch;
         case "snap": return P.snap;
         case "pad": return Math.max(0, PAD_BARS.indexOf(P.pad));
+        case "bars": return Math.max(0, BAR_CHOICES.indexOf(P.bars));
     }
     return 0;
 }
@@ -2099,6 +2103,7 @@ function shareApply(key, v) {
         case "launch": P.launch = +v ? 1 : 0; break;
         case "snap": P.snap = clampInt(v, 0, 3); break;
         case "pad": P.pad = PAD_BARS[clampInt(v, 0, PAD_BARS.length - 1)]; break;
+        case "bars": P.bars = BAR_CHOICES[clampInt(v, 0, BAR_CHOICES.length - 1)]; VIEW.sel = null; syncLengths(); break;
     }
     outlet(0, "tp", "script", "send", SHARE_VARNAME[key], +v);   // the control's own output then matches P: no echo
 }
@@ -2128,7 +2133,7 @@ function collectStates(cb) {
 function hello(origin, kind, req) {
     if (origin === uid) return;
     later(5 + Math.floor(Math.random() * 30), function () {
-        var est = SHARE.cfgAtLoad === 1 || (SHARE.ready && Date.now() - SHARE.readyT > 3000) ? 1 : 0;
+        var est = SHARE.ready && Date.now() - SHARE.readyT > 3000 ? 2 : SHARE.cfgAtLoad === 1 ? 1 : 0;   // 2: up and running
         var a = ["state", origin, req, uid, MODE, est];
         for (var i = 0; i < SHARE_KEYS.length; i++) a.push(shareCur(SHARE_KEYS[i]));
         for (var k = 0; k < SHARE_KEYS.length; k++) a.push(SHARE.own[SHARE_KEYS[k]] ? 1 : 0);
@@ -2138,7 +2143,8 @@ function hello(origin, kind, req) {
 function state(target, req, from, kind, est) {
     if (target !== uid || !SHARE.collect || SHARE.collect.id !== req) return;
     var a = Array.prototype.slice.call(arguments), vals = {}, owns = {};
-    for (var i = 0; i < SHARE_KEYS.length; i++) { vals[SHARE_KEYS[i]] = +a[5 + i]; owns[SHARE_KEYS[i]] = +a[5 + SHARE_KEYS.length + i]; }
+    var n = Math.min(SHARE_KEYS.length, Math.floor((a.length - 5) / 2)), m = Math.floor((a.length - 5) / 2);
+    for (var i = 0; i < n; i++) { vals[SHARE_KEYS[i]] = +a[5 + i]; owns[SHARE_KEYS[i]] = +a[5 + m + i]; }
     SHARE.collect.states.push({ from: from, kind: kind, est: +est, vals: vals, own: owns });
 }
 
@@ -2153,6 +2159,7 @@ function shareMajority(states, key, estOnly) {
         if (shareByKind(key) && st.kind !== MODE) continue;
         if (key === "monitor" && st.kind === "midi") continue;
         var v = st.vals[key], hit = null;
+        if (v === undefined) continue;       // a device from before this setting was shared
         for (var c = 0; c < counts.length; c++) if (shareEq(key, counts[c].v, v)) hit = counts[c];
         if (hit) hit.n++; else counts.push({ v: v, n: 1 });
     }
@@ -2169,13 +2176,25 @@ function shareMajority(states, key, estOnly) {
     return best.v;
 }
 
+// The length has no Own, so the devices must all land on one value. Joining devices that are up and running:
+// take theirs. A set loading (its devices may have been saved with different lengths): the one most have,
+// and once more when everything has loaded, since a device may not have heard from all the others the first
+// time. Returns true when there was a running set to join.
+function agreeLength(states, final) {
+    var running = states.filter(function (x) { return x.est === 2; }), join = running.length > 0 && !final;
+    var self = { from: uid, kind: MODE, est: 1, vals: { bars: shareCur("bars") }, own: {} };
+    var v = shareMajority(join ? running : states.concat([self]), "bars", false);
+    if (v !== null) shareApply("bars", v);
+    return join;
+}
+
 function shareStartup() {
     if (SHARE.cfgAtLoad === null) SHARE.cfgAtLoad = SHARE.cfg;
     collectStates(function (states) {
         var est = states.filter(function (x) { return x.est; });
         for (var i = 0; i < SHARE_KEYS.length; i++) {
             var key = SHARE_KEYS[i];
-            if (!shareApplies(key)) continue;
+            if (!shareApplies(key) || key === "bars") continue;      // bars: agreeLength
             if (est.length) {
                 if (SHARE.own[key]) continue;
                 var v = shareMajority(states, key, true);
@@ -2187,6 +2206,7 @@ function shareStartup() {
                 if (m !== null && !shareEq(key, m, shareCur(key))) setOwn(key, 1);
             }
         }
+        if (!agreeLength(states)) later(5000, function () { collectStates(function (all) { agreeLength(all, true); }); });
         SHARE.cfg = 1;
         outlet(0, "tp", "script", "send", "Shared setup", 1);
         SHARE.ready = true; SHARE.readyT = Date.now();

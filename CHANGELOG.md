@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-23
+- **One capture length for the whole set**: choosing a length (or using a round capture button) on any device changes it on every Capture Audio and Capture Notes in the set, whatever their Link setting. A set saved with different lengths settles on the most common one when it opens. No Own switch. `tests/shared_length_test.js`; checked in Live on the default template's five devices.
 - **Choose a length without capturing**: the length buttons (1 bar … 16 bars) now only set the window; the small round button next to each captures that length right away (the old behaviour). The round buttons keep the "Capture 1" … "Capture 16" parameters, so existing mappings still capture. New mappable "Length 1" … "Length 16" set a length from a pad or pedal. Choosing a length clears bars picked in the timeline. `tests/length_test.js`; checked in Live.
 
 ## 2026-12-21
