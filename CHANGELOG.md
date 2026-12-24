@@ -3,6 +3,7 @@
 ## 2026-12-23 (evening)
 - **Fixed: Live froze after the set had been open for hours.** The devices looked things up in Live through short-lived objects, tens of thousands a day, and clearing them away is slow work on Live's main thread: first short hitches, then pauses of seconds, then a freeze of many minutes. Each device now reuses a small fixed set of objects. This completes the leak fix below, which had only solved half of it. Found from a process sample of the frozen Live; details in DEVELOPER.md.
 - **Fixed: Undo missed a layer after a linked capture** when another track had added its layer to the left of it ("clip already gone"). Undo now looks for the clip and track by name instead of relying on the track number.
+- **Fixed: a launched layer could keep its start point partway through the loop** with slow launch settings (a wait of more than 5 seconds, such as 2 bars at 84 BPM), so that playing it again later started mid-loop. Only in versions from 2026-12-23.
 
 ## 2026-12-23
 - **The window can be resized**: drag an edge or corner and the lanes stretch to fit (minimum 460 × 240, so the buttons always fit). It keeps its size and place while the set is open; nothing is saved with the set.

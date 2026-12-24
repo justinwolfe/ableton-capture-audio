@@ -10,6 +10,7 @@ ok(a.get('name')[0] === 'live_set tracks 1.name' && b.get('name')[0] === 'live_s
 go(3000); ok(a.id === 7, 'still good after 3 s'); go(6000);
 const e = c.live('live_set tracks 9'); ok(made === 2 && e.get('name')[0] === 'live_set tracks 9.name', 'an old object is used again');
 a.set('name', 'oops'); b.set('name', 'oops'); ok(+a.id === 0 && +a.get('x') === 0 && a.call('delete_track', 1) === 0 && c.POOL.concat(c.HELD.map(h => h[1].o)).every(o => !o.last), 'an old handle is dead and can\'t touch anything');
+const w = c.keepLive(c.live('live_set tracks 3'), 20000); go(9000); go(9000); ok(w.get('name')[0] === 'live_set tracks 3.name', 'kept for a slow launch: still good after 18 s'); go(9000); ok(+w.id === 0, 'and then released');
 go(9000); made = 0; const m0 = c.liveMade;
 for (let i = 0; i < 5000; i++) { for (let k = 0; k < 6; k++) c.live('live_set tracks ' + k); go(5000); }
 ok(made <= 14, '30,000 lookups over 7 hours -> ' + made + ' new objects');

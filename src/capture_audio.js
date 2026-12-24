@@ -342,18 +342,22 @@ function live(path) {
     HELD.push([Date.now(), h]);
     return h;
 }
+// for code that comes back to an object after a wait: keep it for this long as well
+function keepLive(h, ms) {
+    for (var i = HELD.length - 1; i >= 0; i--) if (HELD[i][1] === h) { HELD[i][0] = Math.max(HELD[i][0], Date.now() + ms); return h; }
+    return h;
+}
 function releaseLive() {
     var now = Date.now();
     if (now - sweepT < 1000 || calBusy) return;
     sweepT = now;
-    var n = 0;
-    while (n < HELD.length && now - HELD[n][0] > HOLD_MS) {
-        var o = HELD[n][1].o;
-        HELD[n][1].o = null;
-        try { o.id = 0; POOL.push(o); } catch (e) { log("release", e); }
-        n++;
-    }
-    if (n) HELD.splice(0, n);
+    HELD = HELD.filter(function (e) {
+        if (now - e[0] <= HOLD_MS) return true;
+        var o = e[1].o;
+        e[1].o = null;
+        try { o.id = 0; POOL.push(o); } catch (x) { log("release", x); }
+        return false;
+    });
 }
 
 function arr(x) {
@@ -1146,6 +1150,7 @@ function launchInPhase(clip, meta) {
     if (off > 1e-6) {
         // once it's running, put the start marker back to the top and make sure the phase is still right
         var wait = Math.max(50, (T - now + 0.5) * 60000 / info.tempo);
+        keepLive(clip, wait + 1000);            // up to 8 bars, with a slow launch setting
         later(wait, function () { resetStart(clip, meta, 0, off); });
         return ", playing (enters at beat " + (Math.round(off * 100) / 100 + 1) + ")";
     }
