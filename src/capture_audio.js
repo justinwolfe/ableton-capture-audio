@@ -44,7 +44,6 @@ var headFrac = null;
 var waitTask = null;
 var lastPress = 0;
 var handledJobs = {};
-var wmStyle = null; // which add_warp_marker calling style works (learned at runtime)
 
 var P = { bars: 4, endMode: 0, dest: 2, link: 1, launch: 1, latencyMs: 0, hear: 0, group: 1, snap: 1, pad: 2 };
 
@@ -748,6 +747,7 @@ function doCaptureInner(j) {
     var startIdx = found[j.bars + preBars];
     // padding after: what has already been recorded past the end line, up to the same length
     var postSamps = Math.max(0, Math.min(Math.round(padBars * j.barLen * 60 / info.tempo * sr), n.idx + 1 - endIdx));
+    if (postSamps < 0.01 * sr) postSamps = 0;    // a sliver after the loop would only get in the way of its last bar line
     var len = endIdx + postSamps - startIdx;
 
     if (j.mode === 3 && !j.force) {
@@ -1033,7 +1033,6 @@ function placeClip(path, markers, meta) {
     var L = meta.bars * meta.barLen;
     clip.set("warping", 1);
     var wmOk = setWarpMarkers(clip, markers, meta);
-    fixTail(clip, markers, meta);
     clip.set("looping", 1);
     clip.set("loop_end", L);
     clip.set("loop_start", 0);
@@ -1044,6 +1043,8 @@ function placeClip(path, markers, meta) {
     LAST = { job: meta.job, slotPath: slot.path, clipName: clipName, trackPath: trk.path, trackName: trk.name, created: !!trk.created };
     VIEW.flash = { kind: "captured", t: Date.now(), text: "Captured " + meta.bars + " bar" + (meta.bars > 1 ? "s" : ""),
                    sub: "\u2192 " + trk.name + "  \u00b7  double-tap or Undo to take it back" };
+    if (!wmOk) VIEW.flash = { kind: "failed", t: Date.now(), text: "Check the timing", btn: "CHECK",
+                              sub: "Clip made on " + trk.name + ", but Live refused its bar lines" };
     tellVerdict(meta.job, 2, trk.name);
 
     var launched = "";
@@ -1066,7 +1067,8 @@ function fixTail(clip, markers, meta) {
             if (!m || cur[i].beat_time < m.beat_time) m = cur[i];
         }
         if (m) {
-            var want = Math.max(meta.tailBeat, last.beat + 1 / 32);
+            // nothing after the loop: Live's marker is the last bar line
+            var want = meta.fileSec - last.sec < 1e-3 ? last.beat : Math.max(meta.tailBeat, last.beat + 1 / 32);
             if (Math.abs(m.beat_time - want) > 1e-4) clip.call("move_warp_marker", m.beat_time, want - m.beat_time);
         }
         log("tail markers:", JSON.stringify(readMarkers(clip)));
@@ -1097,39 +1099,40 @@ function markersMatch(clip, markers) {
     return hits === markers.length;
 }
 
-function addMarker(clip, beat, sec, style) {
-    if (style === "obj") clip.call("add_warp_marker", { beat_time: beat, sample_time: sec });
-    else if (style === "dict") {
-        var d = new Dict();
-        d.set("beat_time", beat);
-        d.set("sample_time", sec);
-        clip.call("add_warp_marker", "dictionary", d.name);
-    } else if (style === "json") clip.call("add_warp_marker", JSON.stringify({ beat_time: beat, sample_time: sec }));
+function addMarker(clip, beat, sec) {
+    try { clip.call("add_warp_marker", { beat_time: beat, sample_time: sec }); } catch (e) { }
 }
 
 function setWarpMarkers(clip, markers, meta) {
-    // Remove whatever Live guessed, then pin each bar line. Live's end-of-file marker can't be removed,
-    // and Live refuses a marker that would make the stretch after it faster than 999 BPM, so that
-    // marker is first put where the file really ends (otherwise the last bar line won't stick when
-    // there's little audio after the loop).
-    var styles = wmStyle ? [wmStyle] : ["obj", "dict", "json"];
-    for (var si = 0; si < styles.length; si++) {
-        var cur = readMarkers(clip) || [];
-        for (var c = 0; c < cur.length; c++) {
-            try { clip.call("remove_warp_marker", cur[c].beat_time); } catch (e) { }
-        }
-        if (meta) fixTail(clip, markers, meta);
-        for (var i = 0; i < markers.length; i++) {
-            try { addMarker(clip, markers[i].beat, markers[i].sec, styles[si]); } catch (e) { }
-        }
-        if (markersMatch(clip, markers)) {
-            if (!wmStyle) log("warp marker style:", styles[si]);
-            wmStyle = styles[si];
-            return true;
-        }
+    var cur = readMarkers(clip) || [], i;
+    // Live warps a new clip with a marker at the start and one at the end of the file, except when the file is
+    // longer than about a minute: then there is only {beat 0, start of file} (plus the shadow marker after it).
+    var hasEnd = cur.some(function (m) { return m.sample_time > meta.fileSec - 0.05; });
+    if (cur.length && !hasEnd) setLongMarkers(clip, cur, markers, meta);
+    else {
+        // Remove whatever Live guessed, then pin each bar line. Live's end-of-file marker can't be removed,
+        // and Live refuses a marker that would make the stretch after it faster than 999 BPM, so that
+        // marker is first put where the file really ends (otherwise the last bar line won't stick when
+        // there's little audio after the loop).
+        for (i = 0; i < cur.length; i++) { try { clip.call("remove_warp_marker", cur[i].beat_time); } catch (e) { } }
+        fixTail(clip, markers, meta);
+        for (i = 0; i < markers.length; i++) if (meta.fileSec - markers[i].sec > 1e-3) addMarker(clip, markers[i].beat, markers[i].sec);
+        fixTail(clip, markers, meta);
     }
+    if (markersMatch(clip, markers)) return true;
     log("warp markers didn't stick; current:", JSON.stringify(readMarkers(clip)));
     return false;
+}
+
+// Long file: Live refuses a bar line that comes before beat 0 while its only marker says the file starts
+// there. So move that marker to where the file really starts (the padding before the loop has negative
+// beats), then add the bar lines from left to right, and one at the end of the file.
+function setLongMarkers(clip, cur, markers, meta) {
+    var z = cur[0], first = markers[0], last = markers[markers.length - 1];
+    for (var i = 1; i < cur.length; i++) if (cur[i].sample_time < z.sample_time) z = cur[i];
+    if (Math.abs(z.beat_time - first.beat) > 1e-6) clip.call("move_warp_marker", z.beat_time, first.beat - z.beat_time);
+    for (var k = 1; k < markers.length; k++) addMarker(clip, markers[k].beat, markers[k].sec);
+    if (meta.tailBeat > last.beat + 1 / 32) addMarker(clip, meta.tailBeat, meta.fileSec);
 }
 
 var QUANT_BEATS = [0, 32, 16, 8, 4, 2, 1, 1, 0.5, 0.5, 0.25, 0.25, 0.125, 0.125];

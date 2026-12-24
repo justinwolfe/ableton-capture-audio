@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-24
+- **Fixed: captures longer than about a minute (16 bars with padding, or slower tempos) came out mis-timed.** Live doesn't place its usual start and end warp markers on long files, and then refused every bar line up to the loop start. Checked in Live: 71 s file, 16 bars at 94 BPM, every bar within 0.001 BPM.
+- **Fixed: with Pad Off, the last bar of the loop was about 20 ms off**, because its bar line collided with Live's end-of-file marker.
+- If Live ever refuses the bar lines again, the device says "Check the timing" instead of "Captured".
+- The freeze fix below held overnight: 10.8 hours of continuous playback, one 0.28 s hitch, and adding a track still takes 0.24 s.
+
 ## 2026-12-23 (evening)
 - **Fixed: Live froze after the set had been open for hours.** The devices looked things up in Live through short-lived objects, tens of thousands a day, and clearing them away is slow work on Live's main thread: first short hitches, then pauses of seconds, then a freeze of many minutes. Each device now reuses a small fixed set of objects. This completes the leak fix below, which had only solved half of it. Found from a process sample of the frozen Live; details in DEVELOPER.md.
 - **Fixed: Undo missed a layer after a linked capture** when another track had added its layer to the left of it ("clip already gone"). Undo now looks for the clip and track by name instead of relying on the track number.
