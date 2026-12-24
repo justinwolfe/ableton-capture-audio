@@ -316,24 +316,44 @@ function clampInt(v, lo, hi) {
 
 // ---------------------------------------------------------------- helpers
 
-// ---- LiveAPI objects. Live keeps a listener for every LiveAPI object, and when a dropped one is
-// garbage-collected the listener stays behind for good: from then on every track added, moved or removed
-// calls it and logs an error (thousands of them made "New layer" take seconds). Setting id to 0 lets it go
-// properly, so short-lived objects are made with live() and released a few seconds later. Don't store one
-// for longer than that (calibration may: nothing is released while it runs). freepeer() doesn't help.
-var TEMP = [], TEMP_MS = 5000, sweepT = 0;
+// ---- LiveAPI objects are never thrown away.
+// Each one is slow for Max to free: when V8 garbage-collects it, Max makes a round trip into Live, on Live's
+// main thread. A few a second add up to tens of thousands in a day, and then one collection freezes Live for
+// minutes. (Dropping one without setting its id to 0 also leaves its listener in Live for good.)
+// So there is a small pool of real objects that get pointed at new paths. live(path) returns a light handle on
+// one of them; about 5 s later the object goes back to the pool and the handle goes dead: it answers 0 and does
+// nothing, so code that kept one too long can't touch the wrong track. (Nothing is taken back while calibrating.)
+var HELD = [], POOL = [], HOLD_MS = 5000, sweepT = 0, liveMade = 0;
+class Live {
+    constructor(o) { this.o = o; }
+    get(k) { return this.o ? this.o.get(k) : [0]; }
+    set(...a) { if (this.o) this.o.set(...a); }
+    call(...a) { return this.o ? this.o.call(...a) : 0; }
+    getcount(k) { return this.o ? this.o.getcount(k) : 0; }
+    get id() { return this.o ? this.o.id : 0; }
+    get path() { return this.o ? this.o.path : ""; }
+    get unquotedpath() { return this.o ? this.o.unquotedpath : ""; }
+}
 function live(path) {
-    var o = new LiveAPI(path);
-    TEMP.push([Date.now(), o]);
-    return o;
+    var o = POOL.pop();
+    if (o) o.path = path;
+    else { o = new LiveAPI(path); liveMade++; }
+    var h = new Live(o);
+    HELD.push([Date.now(), h]);
+    return h;
 }
 function releaseLive() {
     var now = Date.now();
     if (now - sweepT < 1000 || calBusy) return;
     sweepT = now;
     var n = 0;
-    while (n < TEMP.length && now - TEMP[n][0] > TEMP_MS) { try { TEMP[n][1].id = 0; } catch (e) { } n++; }
-    if (n) TEMP.splice(0, n);
+    while (n < HELD.length && now - HELD[n][0] > HOLD_MS) {
+        var o = HELD[n][1].o;
+        HELD[n][1].o = null;
+        try { o.id = 0; POOL.push(o); } catch (e) { log("release", e); }
+        n++;
+    }
+    if (n) HELD.splice(0, n);
 }
 
 function arr(x) {

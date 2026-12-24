@@ -1,5 +1,8 @@
 # Changelog
 
+## 2026-12-23 (evening)
+- **Fixed: Live froze after the set had been open for hours.** The devices looked things up in Live through short-lived objects, tens of thousands a day, and clearing them away is slow work on Live's main thread: first short hitches, then pauses of seconds, then a freeze of many minutes. Each device now reuses a small fixed set of objects. This completes the leak fix below, which had only solved half of it. Found from a process sample of the frozen Live; details in DEVELOPER.md.
+
 ## 2026-12-23
 - **The window can be resized**: drag an edge or corner and the lanes stretch to fit (minimum 460 × 240, so the buttons always fit). It keeps its size and place while the set is open; nothing is saved with the set.
 - **Window: a lane per track.** The last 16 bars of every input on one timeline, waveforms for audio and notes for MIDI, with the bars a press would take highlighted on the tracks it would take them from. Bigger window (560 × 320 to start).
