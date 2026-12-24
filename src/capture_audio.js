@@ -529,31 +529,47 @@ function captureNow(Eat) {
 var LAST = null;     // the clip this device made last: { job, slotPath, clipName, trackPath, trackName, created }
 var ABORT = {};
 
+// Where that clip is now. Track numbers shift when a linked device (or you) adds or removes a track to the
+// left, so the number is only a first guess: what counts is the track's name and the clip's.
+function findLast(L) {
+    var slot = /clip_slots \d+$/.exec(L.slotPath)[0];
+    var has = function (tp) { var c = live(tp + " " + slot + " clip"); return +c.id !== 0 && getStr(c, "name").indexOf(L.clipName) >= 0; };
+    var at = function (tp) { return { trackPath: tp, slotPath: tp + " " + slot, index: +/tracks (\d+)$/.exec(tp)[1] }; };
+    if (getStr(live(L.trackPath), "name") === L.trackName && has(L.trackPath)) return at(L.trackPath);
+    var n = live("live_set").getcount("tracks"), others = [];
+    for (var i = 0; i < n; i++) {
+        var tp = "live_set tracks " + i;
+        if (!has(tp)) continue;
+        if (getStr(live(tp), "name") === L.trackName) return at(tp);
+        others.push(tp);
+    }
+    // the track was renamed: only if there is no doubt which clip it is (linked captures share a clip name)
+    return others.length === 1 && !L.linked ? at(others[0]) : null;
+}
 function undoLast(id) {
     var L = LAST;
     if (!L || (id && L.job !== id)) return;
     LAST = null;
+    L.linked = !!(JOB && JOB.id === L.job && JOB.mode > 0);
     try {
-        var clip = live(L.slotPath + " clip");
-        if (+clip.id === 0 || getStr(clip, "name").indexOf(L.clipName) < 0) { status("Nothing to undo (clip already gone)"); return; }
-        var t = live(L.trackPath);
-        var clipsOnTrack = 0, ns = t.getcount("clip_slots");
-        for (var k = 0; k < ns; k++) if (getNum(live(L.trackPath + " clip_slots " + k), "has_clip")) clipsOnTrack++;
+        var f = findLast(L);
+        if (!f) { status("Nothing to undo (clip already gone)"); return; }
+        var t = live(f.trackPath), clipsOnTrack = 0, ns = t.getcount("clip_slots");
+        for (var k = 0; k < ns; k++) if (getNum(live(f.trackPath + " clip_slots " + k), "has_clip")) clipsOnTrack++;
         if (L.created && getStr(t, "name") === L.trackName && clipsOnTrack === 1) {
-            var m = /tracks (\d+)$/.exec(L.trackPath);
             workStart("Undoing", "Removing " + L.trackName + "  \u00b7  Live may pause for a moment", { undo: true });
             later(BEFORE_SLOW_MS, function () {
                 try {
-                    var t2 = live(L.trackPath);
-                    if (getStr(t2, "name") !== L.trackName) { status("Undo failed: the track moved"); return; }
-                    live("live_set").call("delete_track", +m[1]);
+                    var g = findLast(L);           // again: a linked device may have removed its layer meanwhile
+                    if (!g || getStr(live(g.trackPath), "name") !== L.trackName) { status("Undo failed: can't find " + L.trackName); return; }
+                    live("live_set").call("delete_track", g.index);
                     status("Undone: removed " + L.trackName);
                     VIEW.flash = { kind: "undone", t: Date.now(), text: "Undone", sub: "Removed " + L.trackName };
                 } catch (e) { status("Undo failed: " + e); }
             });
             return;
         } else {
-            live(L.slotPath).call("delete_clip");
+            live(f.slotPath).call("delete_clip");
             status("Undone: removed the clip from " + L.trackName);
         }
         VIEW.flash = { kind: "undone", t: Date.now(), text: "Undone", sub: VIEW.status.replace(/^Undone: r/, "R") };
