@@ -207,7 +207,7 @@ function paint() {
     // lengths, undo, capture
     var by = H - 42, bh = 30, bars = pos ? pos.bars : 0;
     for (var q = 0; q < LENS.length; q++) {
-        var bx = 14 + q * 34, on = LENS[q] === bars && !sel;
+        var bx = 14 + q * 34, on = sel ? sel.shift && LENS[q] === sel.n : LENS[q] === bars;
         col(on ? C.acc : C.text, on ? 1 : 0.12); g.rectangle(bx, by, 32, bh); g.fill();
         center(String(LENS[q]), bx, 32, by + 20, 13, on ? C.bg : C.text, 1);
         hits.push([bx, by, 32, bh, "len", LENS[q]]);

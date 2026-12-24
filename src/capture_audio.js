@@ -171,9 +171,16 @@ function setLength(nb) {
         lastInteractT = Date.now();
         outlet(0, "barsparam", BAR_CHOICES.indexOf(nb));
         shareChanged("bars", BAR_CHOICES.indexOf(nb));      // every device in the set follows
-        if (MOVE.mine && WINSEL && WINSEL.shift) shiftTo(WINSEL.E, SONG.num * 4 / SONG.den);    // same end, new length
+        if (WINSEL && !WINSEL.shift) { messnamed(BUS, "wselect", 0, 0, 0, 0); dropSel(); }      // ... or in the window
+        lengthChanged();
     }
     syncLengths();
+}
+// The length is new, set here or by another device: show it at once. Moved bars keep their end; the device
+// whose Move control holds them resizes them for the whole set.
+function lengthChanged() {
+    if (MOVE.mine && WINSEL && WINSEL.shift) shiftTo(WINSEL.E, SONG.num * 4 / SONG.den);
+    winSoon();
 }
 function bars(i) { setLength(BAR_CHOICES[clampInt(i, 0, BAR_CHOICES.length - 1)]); }
 var LENLIT = {}, lengthsReady = false;
@@ -2224,7 +2231,7 @@ function shareApply(key, v) {
         case "launch": P.launch = +v ? 1 : 0; break;
         case "snap": P.snap = clampInt(v, 0, 3); break;
         case "pad": P.pad = PAD_BARS[clampInt(v, 0, PAD_BARS.length - 1)]; break;
-        case "bars": P.bars = BAR_CHOICES[clampInt(v, 0, BAR_CHOICES.length - 1)]; VIEW.sel = null; syncLengths(); break;
+        case "bars": P.bars = BAR_CHOICES[clampInt(v, 0, BAR_CHOICES.length - 1)]; VIEW.sel = null; syncLengths(); lengthChanged(); break;
     }
     outlet(0, "tp", "script", "send", SHARE_VARNAME[key], +v);   // the control's own output then matches P: no echo
 }
@@ -2679,11 +2686,14 @@ function moveHome() {
     MOVE.mine = false;
     if (MOVE.v !== 0) later(5, function () { if (!MOVE.mine) setMove(0); });
 }
-// where a press now would end, without asking Live anything (an encoder can send 100 messages a second)
+// where a press now would end. An encoder can send 100 messages a second, so ask Live for the song position
+// once a second at most. (Not rawNow(): off screen, its idea of the position can be from before a restart.)
 function moveBase() {
     if (!SONG.ok) return null;
-    var raw = rawNow(), bl = SONG.num * 4 / SONG.den;
-    if (raw === null) return null;
+    if (SONG.resync || Date.now() - SONG.cstT > 1000) resyncSongTime();
+    var h = RING && sr ? readHead() : null, bl = SONG.num * 4 / SONG.den;
+    if (h === null) return null;
+    var raw = unwrap(arr(RING.peek(3, mod(h - 1, frames()), 1))[0], songTimeRef());
     return { E: predictEnd(raw - (MOVE.latB || 0), bl, SONG.playing, P.bars), bl: bl };
 }
 function moveparam(v) {
@@ -2722,7 +2732,7 @@ function moveTick() {
     var b = moveBase();
     if (b) {
         var k = Math.round((b.E - WINSEL.E) / b.bl);
-        if (k > MOVE_MAX) { messnamed(BUS, "wselect", 0, 0, 0, 0); dropSel(); return; }     // out of view
+        if (k > MOVE_MAX || k < -P.bars) { messnamed(BUS, "wselect", 0, 0, 0, 0); dropSel(); return; }     // out of view, or the song jumped back
         if (k !== Math.round(-MOVE.v)) setMove(k > 0 ? -k : 0);
     }
     MOVE.ticking = true; later(400, moveTick);
