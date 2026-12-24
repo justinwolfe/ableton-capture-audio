@@ -43,6 +43,9 @@ Live pauses for a moment when it makes a track (under a second for a plain audio
 ## 2d. The floating window
 Press **Window** (top right of any Capture device's display) for one floating window that covers the whole set: a lane per input with its last 16 bars, the capture length, CAPTURE and Undo. Drag across lanes to pick bars and tracks, then CAPTURE. Drag a corner to resize it. Any device's Window button opens and closes the same one, and it can be mapped. It comes back where you left it while the set is open; after reopening the set it starts in the default place.
 
+## 2e. A knob for Move (optional)
+**Move** (next to Window) slides the highlighted bars earlier: 0 is now, -3 is three bars before that. Turn on MIDI map mode (Cmd+M), click **Move**, turn the knob, then check the mode at the bottom of Live's window: **Absolute** for a fixed knob, or the **Relative** mode that matches your endless encoder (if it runs the wrong way or jumps, try the next one). For a fixed knob, Settings → Link, Tempo & MIDI → Takeover Mode **None** feels best, because the knob's position always means "this many bars before now". Map it on one device only: it moves the bars for the whole set.
+
 ## 3. Map your buttons
 
 Any footswitch works, including ones that send only a message on press: the device switches its buttons back off after each press. Mapping is per device: if a device is deleted and added again (for example when it's updated by replacing it), map the pedal again.

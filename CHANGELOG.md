@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2026-12-24
+- **Move: slide the bars a press takes, earlier or later, from a knob.** New mappable control next to Window: 0 is now, -3 is three bars earlier, up to 16. The highlight moves on every device and in the window, and any CAPTURE takes those bars on the tracks Link says. Works with fixed knobs (position = bars before now) and endless encoders (Live's Relative modes): the picked bars stay put while the song moves on, the control keeps up with their distance, and it returns to 0 after a capture. On Push it's on the device's "More" page. Checked in Live by stepping the control in encoder-sized clicks; `tests/move_test.js`.
 - **Fixed: captures longer than about a minute (16 bars with padding, or slower tempos) came out mis-timed.** Live doesn't place its usual start and end warp markers on long files, and then refused every bar line up to the loop start. Checked in Live: 71 s file, 16 bars at 94 BPM, every bar within 0.001 BPM.
 - **Fixed: with Pad Off, the last bar of the loop was about 20 ms off**, because its bar line collided with Live's end-of-file marker.
 - If Live ever refuses the bar lines again, the device says "Check the timing" instead of "Captured".

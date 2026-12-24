@@ -433,6 +433,14 @@ bw_ = box(None, maxclass="live.text", rect=(1800, 620, 46, 15), inl=1, outl=2, o
           **ann("Window", WIN_INFO), **pres((DISP[0] + DISP[2] - 50, DISP[1] + 5, 45, 14)),
           **param("Window", "Window", 2, enum=["off", "on"], info=WIN_INFO))
 toprepend(bw_, "windowbtn", 1800)
+MOVE_INFO = ("Slide the highlighted bars earlier or later: 0 is now, -3 bars is three bars earlier. CAPTURE then takes those "
+             "bars, on whichever tracks Link says. Map a knob or an endless encoder to it (MIDI map mode; for an endless one "
+             "choose a Relative mode at the bottom of Live's window). Goes back to 0 after a capture.")
+bm_ = box(None, maxclass="live.numbox", rect=(1880, 620, 50, 15), inl=1, outl=2, outtypes=["", "float"],
+          fontsize=8.5, fontname=FONT, **ann("Move", MOVE_INFO), **pres((DISP[0] + DISP[2] - 104, DISP[1] + 5, 50, 14)),
+          **param("Move", "Move", 0, mmin=-16.0, mmax=0.0, initial=0.0, unitstyle=9, info=MOVE_INFO))
+boxes[-1]["box"]["saved_attribute_attributes"]["valueof"]["parameter_units"] = "Move %d"
+toprepend(bm_, "moveparam", 1880)
 wcode = open(os.path.join(HERE, "window.js")).read()
 _main = (boxes, lines)
 boxes, lines = [], []
@@ -465,12 +473,14 @@ wire(wpp, 0, wcl, 0)
 wire(wcl, 0, v8, 0)
 
 # earlier in the list = in front: the Window button sits on top of the display
-_i = next(i for i, b in enumerate(boxes) if b["box"].get("varname") == "Window")
-boxes.insert(0, boxes.pop(_i))
+for _n in ("Window", "Move"):
+    _i = next(i for i, b in enumerate(boxes) if b["box"].get("varname") == _n)
+    boxes.insert(0, boxes.pop(_i))
 
 # Push banks (8 per bank)
 BANKS = {"0": {"index": 0, "name": "Capture", "parameters": ["Capture", "Capture 1", "Capture 2", "Capture 4", "Capture 8", "Capture 16", "End", "Destination"]},
-         "1": {"index": 1, "name": "Setup", "parameters": ["Undo Capture", "Latency", "Calibrate", "Monitor", "Link mode", "Launch", "Snap", "Padding"]}}
+         "1": {"index": 1, "name": "Setup", "parameters": ["Undo Capture", "Latency", "Calibrate", "Monitor", "Link mode", "Launch", "Snap", "Padding"]},
+         "2": {"index": 2, "name": "More", "parameters": ["Move", "Bars", "Window"]}}
 if MIDI:
     BANKS["1"]["parameters"] = ["Undo Capture", "Latency", "Calibrate", "Link mode", "Launch", "Snap", "Padding", "Bars"]
 

@@ -171,6 +171,7 @@ function setLength(nb) {
         lastInteractT = Date.now();
         outlet(0, "barsparam", BAR_CHOICES.indexOf(nb));
         shareChanged("bars", BAR_CHOICES.indexOf(nb));      // every device in the set follows
+        if (MOVE.mine && WINSEL && WINSEL.shift) shiftTo(WINSEL.E, SONG.num * 4 / SONG.den);    // same end, new length
     }
     syncLengths();
 }
@@ -618,7 +619,7 @@ function trigger(nbOverride, eOverride, onlyHere) {
     var E = eOverride !== undefined ? eOverride : predictEnd(musical, bl, info.playing, nb);
     var job = { origin: uid, id: uid + "_" + now36(), E: E, bars: nb, barLen: bl, mode: P.group, force: P.group !== 3 };
     if (P.group === 3 && onlyHere) { job.mode = 0; job.force = true; }     // bars picked by hand: just this track
-    handledJobs[job.id] = 1; WINSEL = null;
+    handledJobs[job.id] = 1; dropSel();
     noteJob(job.id, job.mode, nb);
     if (job.mode > 0) messnamed(BUS, "job", job.origin, job.id, job.E, job.bars, job.barLen, P.group);
     if (P.group === 2 && !selectedIsMine()) {
@@ -633,7 +634,7 @@ function now36() { return Date.now().toString(36); }
 // global capture from another (linked) device
 function job(origin, id, E, nb, bl, mode) {
     if (origin === uid || handledJobs[id]) return;
-    WINSEL = null;
+    dropSel();
     if (P.group === 0) return;
     mode = mode === undefined ? 1 : +mode;
     noteJob(id, mode, +nb);
@@ -1283,7 +1284,7 @@ function songObservers() {
     watch("live_set", "tempo", function (v) { if (+v > 0) SONG.tempo = +v; });
     watch("live_set", "signature_numerator", function (v) { if (+v > 0) SONG.num = +v; });
     watch("live_set", "signature_denominator", function (v) { if (+v > 0) SONG.den = +v; });
-    watch("live_set", "is_playing", function (v) { SONG.playing = +v ? true : false; SONG.resync = true; if (SONG.playing) { SONG.playT = Date.now(); WINSEL = null; } });
+    watch("live_set", "is_playing", function (v) { SONG.playing = +v ? true : false; SONG.resync = true; if (SONG.playing) { SONG.playT = Date.now(); dropSel(); } });
     watch("live_set view", "selected_track", function () { SONG.selDirty = true; });
     SONG.ok = true;
     return true;
@@ -1435,6 +1436,14 @@ function viewState() {
     var now = Date.now(), bl = VIEW.bl;
     if (!VIEW.ok) return { big: "Starting", small: VIEW.status || "" , btn: "CAPTURE" };
     var ws = winSel();
+    if (ws && ws.shift) {
+        if (P.group === 2 && VIEW.selMine === false) ws = null;          // falls through to "Inactive"
+        else if (!VIEW.sel && !VIEW.pending && !VIEW.work && !(VIEW.flash && now - VIEW.flash.t < 1500)) {
+            var ago = Math.round((VIEW.E - ws.E) / bl);
+            return { big: plural(ws.n) + "  " + barRange(ws.S, ws.E, bl, false).replace(/^bars? /, ""),
+                     small: (ago > 0 ? plural(ago) + " earlier" : "Moved") + "  \u00b7  CAPTURE takes these", btn: "CAPTURE " + ws.n };
+        } else ws = null;
+    }
     if (ws && !VIEW.sel && !VIEW.pending && !VIEW.work && !(VIEW.flash && now - VIEW.flash.t < 3000))
         return { big: "Selection \u00b7 " + plural(ws.n), small: barRange(ws.S, ws.E, bl, true) + "  \u00b7  picked in the window" + (ws.mine ? "" : ", not this track"), btn: "CAPTURE SEL", inactive: !ws.mine };
     if (P.group === 2 && VIEW.selMine === false && !VIEW.pending)
@@ -1681,7 +1690,7 @@ function onclick(x, y) {
     lastInteractT = Date.now();
     if (!VIEW.ok) return;
     VIEW.drag = { x0: x, moved: false };
-    if (winSel()) { WINSEL = null; messnamed(BUS, "wselect", 0, 0, 0, 0); }   // the latest selection counts
+    if (winSel()) { dropSel(); messnamed(BUS, "wselect", 0, 0, 0, 0); }   // the latest selection counts
     var b = beatAtX(x);
     if (VIEW.sel && b >= VIEW.sel.S && b < VIEW.sel.E) return;   // clicking inside keeps it (so double-click commits it)
     VIEW.sel = selectionFromClick(x);
@@ -2538,8 +2547,9 @@ function winopen(origin) {
     LANE.reset = true;
     if (origin !== uid && WIN.open) closeWindow();
     heardWindow(origin);
+    if (MOVE.mine && WINSEL) later(60, function () { if (MOVE.mine && WINSEL) messnamed(BUS, "wshift", uid, WINSEL.S, WINSEL.E, WINSEL.n); });
 }
-function wingone(origin) { if (WHO.open === origin) { WHO.open = null; WINSEL = null; } }
+function wingone(origin) { if (WHO.open === origin) { WHO.open = null; if (WINSEL && !WINSEL.shift) dropSel(); } }
 function winBeat() {
     if (!WIN.open) return;
     messnamed(BUS, "watch", uid);
@@ -2647,20 +2657,85 @@ function sendLane() {
 // pedal takes it. soft: picked on the ruler (all tracks), so tracks that weren't playing are left out.
 var WINSEL = null;       // { S, E, n, soft, devs, mine }
 function wselect(S, E, n, soft) {
-    if (!+n) { WINSEL = null; return; }
+    if (!+n) { dropSel(); return; }
     var devs = Array.prototype.slice.call(arguments, 4).map(String);
     WINSEL = { S: +S, E: +E, n: +n, soft: +soft, devs: devs, mine: devs.indexOf(uid) >= 0 };
     VIEW.sel = null;
 }
-function winSel() { return WINSEL && WHO.open && Date.now() - WHO.t < 6000 ? WINSEL : null; }
+function winSel() { return WINSEL && (WINSEL.shift || (WHO.open && Date.now() - WHO.t < 6000)) ? WINSEL : null; }
+function dropSel() { WINSEL = null; moveHome(); }
+
+// ---- Move: slide the bars a press would take, earlier or later (a knob, an endless encoder, Push).
+// The control says how many bars before now: 0 = now, -3 = three bars earlier. Live turns both kinds of
+// encoder into plain values, so one control does for both, given two things:
+//   - the picked bars stay put while the song moves on, so their distance grows; the control is kept equal to
+//     that distance (moveTick), and the next click of an endless encoder starts from what you see;
+//   - when they're captured or dropped it goes back to 0. (A fixed knob then simply says again where it
+//     points as soon as it's turned: its position always means "this many bars before now".)
+// The shifted bars belong to the whole set, and a press treats them like any other: Link decides who captures.
+var MOVE_MAX = 16, MOVE = { v: 0, mine: false, t: 0 };
+function setMove(v) { if (MOVE.v === v) return; MOVE.v = v; try { outlet(0, "tp", "script", "send", "Move", v); } catch (e) { } }
+function moveHome() {
+    MOVE.mine = false;
+    if (MOVE.v !== 0) later(5, function () { if (!MOVE.mine) setMove(0); });
+}
+// where a press now would end, without asking Live anything (an encoder can send 100 messages a second)
+function moveBase() {
+    if (!SONG.ok) return null;
+    var raw = rawNow(), bl = SONG.num * 4 / SONG.den;
+    if (raw === null) return null;
+    return { E: predictEnd(raw - (MOVE.latB || 0), bl, SONG.playing, P.bars), bl: bl };
+}
+function moveparam(v) {
+    v = +v;
+    if (Math.abs(v - MOVE.v) < 1e-4) return;                            // our own setMove coming back
+    if (!deviceReady || Date.now() - SONG.readyT < 2000) { MOVE.v = v; moveHome(); return; }   // stored with the set
+    MOVE.v = v;
+    if (!MOVE.mine) MOVE.latB = latencyBeats({ tempo: SONG.tempo });
+    var b = moveBase();
+    if (!b) { moveHome(); return; }
+    var k = Math.min(Math.round(-v), MOVE_MAX, Math.floor(b.E / b.bl - P.bars + 1e-6));      // not before bar 1
+    if (k <= 0) {
+        if (WINSEL && WINSEL.shift) { WINSEL = null; MOVE.mine = false; messnamed(BUS, "wselect", 0, 0, 0, 0); }
+        if (Math.round(-v) > 0) moveHome();         // nothing that early: don't leave the control pointing there
+        return;
+    }
+    shiftTo(b.E - k * b.bl, b.bl);
+}
+function shiftTo(E, bl) {
+    var S = E - P.bars * bl;
+    if (S < -1e-6) { S = 0; E = P.bars * bl; }
+    if (WINSEL && WINSEL.shift && MOVE.mine && Math.abs(WINSEL.E - E) < 1e-6 && WINSEL.n === P.bars) return;
+    messnamed(BUS, "wshift", uid, S, E, P.bars);
+    wshift(uid, S, E, P.bars);
+    if (!MOVE.ticking) { MOVE.ticking = true; later(400, moveTick); }
+}
+function wshift(origin, S, E, n) {
+    if (origin !== uid && MOVE.mine) moveHome();                        // someone else's control took over
+    WINSEL = { S: +S, E: +E, n: +n, soft: 0, devs: [], mine: true, shift: true };
+    VIEW.sel = null;
+    if (origin === uid) MOVE.mine = true;
+}
+function moveTick() {
+    MOVE.ticking = false;
+    if (!MOVE.mine || !WINSEL || !WINSEL.shift) return;
+    var b = moveBase();
+    if (b) {
+        var k = Math.round((b.E - WINSEL.E) / b.bl);
+        if (k > MOVE_MAX) { messnamed(BUS, "wselect", 0, 0, 0, 0); dropSel(); return; }     // out of view
+        if (k !== Math.round(-MOVE.v)) setMove(k > 0 ? -k : 0);
+    }
+    MOVE.ticking = true; later(400, moveTick);
+}
 function commitWinSel() {
+    if (WINSEL.shift) { trigger(WINSEL.n, WINSEL.E); return; }
     var w = WINSEL, a = [uid, uid + "_" + now36(), w.E, w.n, (w.E - w.S) / w.n, w.soft].concat(w.devs);
     messnamed.apply(null, [BUS, "wjob"].concat(a));
     wjob.apply(null, a);
 }
 function wjob(origin, id, E, n, bl, soft) {
     if (handledJobs[id]) return;
-    handledJobs[id] = 1; WINSEL = null;
+    handledJobs[id] = 1; dropSel();
     noteJob(id, 3, +n); JOB.hand = true;
     if (Array.prototype.slice.call(arguments, 6).map(String).indexOf(uid) >= 0)
         schedule({ origin: origin, id: id, E: +E, bars: +n, barLen: +bl, mode: 3, force: !+soft });

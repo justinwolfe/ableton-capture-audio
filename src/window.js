@@ -82,6 +82,7 @@ function notes(dev, reset) {
     dirty = true;
 }
 function wselect(S, E, n) { if (!+n) { sel = null; dirty = true; } }      // cleared by a selection on a device
+function wshift(origin, S, E, n) { sel = { S: +S, E: +E, n: +n, soft: 0, devs: [], shift: 1 }; dirty = true; }     // the Move control
 function job(origin, id, E, n, bl) { lastJob = { S: E - n * bl, E: +E }; sel = null; dirty = true; }
 function wjob(origin, id, E, n, bl) { job(origin, id, E, n, bl); }
 function anything() { }                   // the rest of the bus isn't for us
@@ -152,12 +153,18 @@ function view() {
         var un = say.kind === "undone" ? list().filter(function (r) { return r.phase === 4; }) : [];
         return { big: say.text, sub: un.length > 1 ? "Removed the clips from " + un.map(function (r) { return r.name; }).join(", ") : say.sub, btn: cap };
     }
+    if (sel && sel.shift) {
+        var ago = Math.round((pos.E - sel.E) / pos.bl), who = pos.link === 3 ? "every track that was playing" : names(takes);
+        return { big: plural(sel.n, "bar") + "  " + range(sel.S, sel.E).replace(/^Bars? /, ""), sub: (ago > 0 ? plural(ago, "bar") + " earlier" : "Moved") + (who ? "  \u00b7  " + who : ""), btn: "CAPTURE " + sel.n, pick: 1 };
+    }
     if (sel) return { big: "Selection \u00b7 " + plural(sel.n, "bar"), sub: range(sel.S, sel.E) + "  \u00b7  " + (sel.soft ? "every track that was playing" : names(function (r) { return sel.devs.indexOf(r.dev) >= 0; })), btn: "CAPTURE SEL", pick: 1 };
     var on = names(function (r) { return r.playing && !r.dim; });
     if (!pos.playing) return { big: "Stopped", sub: on ? "Heard: " + on : "Start playback, then play something", btn: cap };
     return { big: plural(pos.bars, "bar") + "  " + range(pos.S, pos.E).replace(/^Bars? /, ""), sub: on ? "Playing: " + on : "Nobody playing yet", btn: cap };
 }
 
+// would a press take from this track? (Auto: judged afterwards, so for bars gone by it could be any of them)
+function takes(r) { return pos.link === 0 ? r.dev === host : !r.dim; }
 function tc(n, d) { try { var c = max.getcolor(n); if (c && c.length >= 3) return [c[0], c[1], c[2], c.length > 3 ? c[3] : 1]; } catch (e) { } return d; }
 var theme = null, themeT = 0;
 function colors() {
@@ -213,7 +220,7 @@ function paint() {
 // one track: name and state on the left, what it played on the right
 function paintRow(g, C, r, i, y, rh, X, clip, col, text, fit) {
     var live = r.playing && !r.dim && !(pos && pos.link === 0 && r.dev !== host), a = r.dim ? 0.35 : 1, busy = r.phase === 1 || r.phase === 2 || r.phase === 3;
-    var picked = sel && sel.devs.indexOf(r.dev) >= 0, t = y + 1, h = rh - 3, mid = t + h / 2, S = null, E = null, c = C.acc;
+    var picked = sel && (sel.shift ? pos && takes(r) : sel.devs.indexOf(r.dev) >= 0), t = y + 1, h = rh - 3, mid = t + h / 2, S = null, E = null, c = C.acc;
     if (busy) { col(C.acc, 0.16); g.rectangle(6, t, LX - 12, h); g.fill(); }
     col(C.text, 0.045); g.rectangle(LX, t, LW, h); g.fill();
     // what a press would take from this track (or the selection, or the capture being made)
@@ -282,7 +289,7 @@ function onclick(x, y) {
     if (z !== null) {
         var b = beatAt(x);
         drag = { x: x, b: b, row: z, moved: false };
-        if (sel && b >= sel.S && b < sel.E && (z < 0 ? sel.soft : sel.devs.indexOf(geo.rows[z]) >= 0)) return;    // keep it: this may be a double click
+        if (sel && !sel.shift && b >= sel.S && b < sel.E && (z < 0 ? sel.soft : sel.devs.indexOf(geo.rows[z]) >= 0)) return;    // keep it: this may be a double click
         pick(withRows(fromClick(b), z, z));
         mgraphics.redraw(); return;
     }
