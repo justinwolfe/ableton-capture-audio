@@ -2056,7 +2056,7 @@ function placeNotes(notes, meta) {
         try { live("live_set view").set("selected_track", "id", prevSelId); } catch (e) { log("restore selection", e); }
     }
     // copying the track (exclusive arm / auto-arm) can disarm it: keep your keyboard connected
-    var rearm = function () { try { if (wasArmed && !getNum(src.api, "arm")) src.api.set("arm", 1); } catch (e) { log("re-arm", e); } };
+    var rearm = function () { try { if (wasArmed) { var me = sourceTrack().api; if (!getNum(me, "arm")) me.set("arm", 1); }   /* looked up again: making the track may have taken long */ } catch (e) { log("re-arm", e); } };
     rearm(); later(300, rearm); later(1200, rearm);   // Live applies the copy's arm/selection changes a moment later
     var L = meta.bars * meta.barLen;
     var slot = pickSlot(trk);
