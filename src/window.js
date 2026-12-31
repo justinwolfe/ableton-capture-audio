@@ -2,7 +2,9 @@
 // device closes it on the others. It listens to the same bus the devices use and only draws what they say:
 //   row  <device> <name> <kind> <index> <playing> <level dB> <phase> <E> <bars> <dim> <layer>    every device
 //   wpos <host> <pos> <tempo> <playing> <beats per bar> <bars> <S> <E> <link> <snap>             the host device
+//        ... <free S> <free E> <free off> <time now> <who>        the free take (transport stopped), in bus time
 //   lane / notes <device> <reset> ...  what the track played (see sendLane in capture_audio.js)
+//   ftake <device> <reset> <S> <E> <kind> ...                        what it played while stopped (see sendFree)
 //   wsay <host> <kind> <text> <sub>                                                              one-off results
 // and it answers with   wcmd <host> <cap|undo|len> <value>   wsel <device>   and, for a dragged block,
 //   wselect <S> <E> <bars> <soft> <devices...>    (bars 0: nothing selected)
@@ -13,13 +15,14 @@ autowatch = 0; inlets = 1; outlets = 1;
 var BUS = "capaudio_bus", W = 560, H = 320, LENS = [1, 2, 4, 8, 16], LINKS = ["Link off", "All", "Sel", "Auto"];
 var host = "", isOpen = false, rows = {}, pos = null, say = null, task = null, lastTick = 0, lastDraw = 0, dirty = true, hits = [], pressT = 0;
 var LX = 132, LW = W - LX - 14, TOP = 68, RULER = 14, VIEW_BARS = 17;      // lanes: x, width, y; the time shown
+var frees = {};                         // the same as lanes, for a free take: in seconds instead of beats
 var lanes = {};                          // device -> { step, p: [beats], v: [dB] } or { notes: {id: [pitch, start, length, velocity]} }
 var sel = null, drag = null, hover = null, lastJob = null, geo = { rows: [], h: 0, bottom: 0 };
 var FONT = "Ableton Sans Medium", BOLD = "Ableton Sans Bold";
 
 function winstate(v, h) {
     isOpen = +v === 1; if (h) host = h;
-    rows = {}; lanes = {}; pos = null; say = null; sel = drag = hover = lastJob = null; dirty = true; lastTick = 0;
+    rows = {}; lanes = {}; frees = {}; pos = null; say = null; sel = drag = hover = lastJob = null; dirty = true; lastTick = 0;
     if (isOpen && !task) { task = new Task(tick, JSTHIS); task.interval = 50; task.repeat(); }
     if (!isOpen && task) { task.cancel(); task = null; }
     mgraphics.redraw();
@@ -57,10 +60,12 @@ function row(dev, name, kind, idx, playing, level, phase, E, bars, dim, layer) {
     if (!r || r.phase !== n.phase || r.playing !== n.playing || r.dim !== n.dim || r.name !== n.name || Math.abs(r.level - n.level) > 1) dirty = true;
     rows[dev] = n;
 }
-function wpos(h, p, tempo, playing, bl, bars, S, E, link, snap) {
+function wpos(h, p, tempo, playing, bl, bars, S, E, link, snap, fS, fE, fOff, fNow, fWho) {
     if (h !== host) return;
     var o = pos;
-    pos = { t: Date.now(), p: +p, tempo: +tempo, playing: +playing === 1, bl: +bl || 4, bars: +bars, S: +S, E: +E, link: +link, snap: +snap || 0 };
+    pos = { t: Date.now(), p: +p, tempo: +tempo, playing: +playing === 1, bl: +bl || 4, bars: +bars, S: +S, E: +E, link: +link, snap: +snap || 0,
+            free: +fE && !+playing ? { S: +fS, E: +fE, off: +fOff === 1, now: +fNow, who: String(fWho) } : null };
+    if (!o || !!o.free !== !!pos.free || (o.free && o.free.off !== pos.free.off)) { dirty = true; hover = null; }
     if (o && !o.playing && pos.playing && sel) pick(null);     // a selection made while stopped ends when playback starts
     if (!o || o.playing !== pos.playing || o.bars !== pos.bars || o.link !== pos.link || o.E !== pos.E) dirty = true;
 }
@@ -81,6 +86,20 @@ function notes(dev, reset) {
     if (l.count > 1500 && pos) for (var k in l.notes) { var n = l.notes[k]; if (n[2] >= 0 && n[1] + n[2] < left() - 8) { delete l.notes[k]; l.count--; } }
     dirty = true;
 }
+function ftake(dev, reset, S, E, midi) {
+    var l = frees[dev]; if (!l || +reset) l = frees[dev] = +midi ? { notes: {} } : { step: 0.1, p: [], v: [] };
+    l.S = +S; l.E = +E;
+    if (l.notes) for (var i = 5; i + 4 < arguments.length; i += 5) l.notes[arguments[i]] = [+arguments[i + 1], +arguments[i + 2], +arguments[i + 3], +arguments[i + 4]];
+    else {
+        for (var j = 5; j + 1 < arguments.length; j += 2) { l.p.push(+arguments[j]); l.v.push(+arguments[j + 1]); }
+        if (l.p.length > 2000) { l.p.splice(0, l.p.length - 1600); l.v.splice(0, l.v.length - 1600); }
+    }
+    if (freeNow()) dirty = true;
+}
+function freego(origin, id, S, E) { lastJob = { S: +S, E: +E, free: +E - +S }; sel = null; dirty = true; }
+function freeoff(v) { if (pos && pos.free) pos.free.off = +v === 1; dirty = true; }      // switched on a device
+function freeNow() { return pos && pos.free && !pos.free.off && !sel ? pos.free : null; }       // showing time instead of bars
+function mmss(s) { s = Math.round(s); return Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + s % 60; }
 function wselect(S, E, n) { if (!+n) { sel = null; dirty = true; } }      // cleared by a selection on a device
 function wshift(origin, S, E, n) { sel = { S: +S, E: +E, n: +n, soft: 0, devs: [], shift: 1 }; dirty = true; }     // the Move control
 function job(origin, id, E, n, bl) { lastJob = { S: E - n * bl, E: +E }; sel = null; dirty = true; }
@@ -91,12 +110,13 @@ function list() { var a = []; for (var k in rows) a.push(rows[k]); return a.sort
 function anyPhase(p) { for (var k in rows) if (rows[k].phase === p) return rows[k]; return null; }
 function names(f) { return list().filter(f).map(function (r) { return r.phase === 3 ? r.layer : r.name; }).join(", "); }
 function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
-function now() { return !pos ? 0 : pos.p + (pos.playing ? (Date.now() - pos.t) * pos.tempo / 60000 : 0); }
+function now() { var f = freeNow(); return f ? f.now + (Date.now() - pos.t) / 1000 : !pos ? 0 : pos.p + (pos.playing ? (Date.now() - pos.t) * pos.tempo / 60000 : 0); }
 function range(S, E) { var a = Math.round(S / pos.bl) + 1, b = Math.round(E / pos.bl); return a >= b ? "Bar " + a : "Bars " + a + "\u2013" + b; }
 
 // ---- the shared timeline: the last 16 bars and the one in progress
-function left() { return now() + (0.6 - VIEW_BARS) * (pos ? pos.bl : 4); }
-function ppb() { return LW / (VIEW_BARS * (pos ? pos.bl : 4)); }
+function span() { var f = freeNow(); return Math.max(20, Math.min(150, (now() - f.S) * 1.08)); }
+function left() { return freeNow() ? now() - span() : now() + (0.6 - VIEW_BARS) * (pos ? pos.bl : 4); }
+function ppb() { return freeNow() ? (LW - 2) / span() : LW / (VIEW_BARS * (pos ? pos.bl : 4)); }
 function beatAt(x) { return left() + (x - LX) / ppb(); }
 
 // ---- selecting bars and tracks (same rules as a device's own timeline, Snap included)
@@ -148,7 +168,7 @@ function view() {
         return { big: "Waiting \u00b7 " + txt, sub: range(w.E - w.bars * pos.bl, w.E) + "  \u00b7  press again: now  \u00b7  double: cancel", btn: "WAIT \u00b7 " + txt.split(" ")[0], hot: 1 };
     }
     var got = names(function (r) { return r.phase === 3; });
-    if (got) { w = anyPhase(3); return { big: "\u2713 Captured " + plural(w.bars, "bar"), sub: "\u2192 " + got, btn: "\u2713 DONE", hot: 1 }; }
+    if (got) { w = anyPhase(3); return { big: "\u2713 Captured " + (lastJob && lastJob.free ? "free take " + mmss(lastJob.free) : plural(w.bars, "bar")), sub: "\u2192 " + got, btn: "\u2713 DONE", hot: 1 }; }
     if (say && t - say.t < 4000 && say.kind !== "captured") {
         var un = say.kind === "undone" ? list().filter(function (r) { return r.phase === 4; }) : [];
         return { big: say.text, sub: un.length > 1 ? "Removed the clips from " + un.map(function (r) { return r.name; }).join(", ") : say.sub, btn: cap };
@@ -159,7 +179,9 @@ function view() {
     }
     if (sel) return { big: "Selection \u00b7 " + plural(sel.n, "bar"), sub: range(sel.S, sel.E) + "  \u00b7  " + (sel.soft ? "every track that was playing" : names(function (r) { return sel.devs.indexOf(r.dev) >= 0; })), btn: "CAPTURE SEL", pick: 1 };
     var on = names(function (r) { return r.playing && !r.dim; });
-    if (!pos.playing) return { big: "Stopped", sub: on ? "Heard: " + on : "Start playback, then play something", btn: cap };
+    var fr = freeNow();
+    if (fr) return { big: "Free take  " + mmss(Math.max(1, fr.E - fr.S)), sub: fr.who + "  \u00b7  click here for bars", btn: "CAPTURE " + mmss(Math.max(1, fr.E - fr.S)) };
+    if (!pos.playing) return { big: "Stopped", sub: pos.free ? "Click here for the free take" : on ? "Heard: " + on : "Start playback, then play something", btn: cap };
     return { big: plural(pos.bars, "bar") + "  " + range(pos.S, pos.E).replace(/^Bars? /, ""), sub: on ? "Playing: " + on : "Nobody playing yet", btn: cap };
 }
 
@@ -191,7 +213,14 @@ function paint() {
     var bl = pos ? pos.bl : 4, x0 = left(), k = ppb(), X = function (b) { return LX + (b - x0) * k; };
     var clip = function (b) { return Math.max(LX, Math.min(LX + LW, X(b))); };
     for (i = 0; i < L.length; i++) paintRow(g, C, L[i], i, TOP + i * rh, rh, X, clip, col, text, fit);
-    if (pos && L.length) {
+    if (freeNow() && L.length) {
+        var ge = geo.bottom, t1 = now(), sp = span(), st = sp > 90 ? 30 : sp > 40 ? 10 : 5, s; g.set_line_width(1);
+        for (s = st; s < sp; s += st) { var tx = Math.round(X(t1 - s)) + 0.5; g.move_to(tx, TOP); g.line_to(tx, ge + 3); }
+        col(C.text, 0.13); g.stroke();
+        g.select_font_face(FONT); g.set_font_size(9); col(C.text, 0.5);
+        for (s = st; s < sp; s += st) { g.move_to(X(t1 - s) + 3, ge + 11); g.show_text("-" + mmss(s)); }
+        col(C.text, 0.4); g.move_to(X(t1), TOP - 2); g.line_to(X(t1), ge); g.stroke();
+    } else if (pos && L.length) {
         // bar lines through all lanes, numbers on the ruler
         var gb = geo.bottom, b, any = false, step = k * bl > 22 ? 1 : 2; g.set_line_width(1);
         for (b = Math.ceil(x0 / bl); b * bl < x0 + LW / k; b++) { var gx = Math.round(X(b * bl)) + 0.5; g.move_to(gx, TOP); g.line_to(gx, gb + 3); any = true; }
@@ -205,7 +234,7 @@ function paint() {
         col(C.text, pos.playing ? 0.95 : 0.4); g.set_line_width(pos.playing ? 2 : 1); g.move_to(nx, TOP - 2); g.line_to(nx, gb); g.stroke();
     }
     // lengths, undo, capture
-    var by = H - 42, bh = 30, bars = pos ? pos.bars : 0;
+    var by = H - 42, bh = 30, bars = pos && !freeNow() ? pos.bars : 0;
     for (var q = 0; q < LENS.length; q++) {
         var bx = 14 + q * 34, on = sel ? sel.shift && LENS[q] === sel.n : LENS[q] === bars;
         col(on ? C.acc : C.text, on ? 1 : 0.12); g.rectangle(bx, by, 32, bh); g.fill();
@@ -224,13 +253,15 @@ function paintRow(g, C, r, i, y, rh, X, clip, col, text, fit) {
     if (busy) { col(C.acc, 0.16); g.rectangle(6, t, LX - 12, h); g.fill(); }
     col(C.text, 0.045); g.rectangle(LX, t, LW, h); g.fill();
     // what a press would take from this track (or the selection, or the capture being made)
-    if (busy && lastJob) { S = lastJob.S; E = lastJob.E; }
+    var fr = freeNow(), l = (fr ? frees : lanes)[r.dev];
+    if (fr) { if (busy && lastJob && lastJob.free) { S = lastJob.S; E = lastJob.E; } else if (takes(r) && l && l.E > fr.S) { S = fr.S; E = fr.E; } }
+    else if (busy && lastJob && !lastJob.free) { S = lastJob.S; E = lastJob.E; }
     else if (sel) { if (picked) { S = sel.S; E = sel.E; c = C.alt; } }
     else if (pos && (pos.link === 1 ? !r.dim : pos.link === 2 ? !r.dim : live)) { S = pos.S; E = pos.E; }
-    if (pos && pos.link === 0 && r.dev === host && !sel && !busy) { S = pos.S; E = pos.E; }
+    if (!fr && pos && pos.link === 0 && r.dev === host && !sel && !busy) { S = pos.S; E = pos.E; }
     if (S !== null) { col(c, r.phase === 3 ? 0.38 : r.phase === 1 ? 0.18 + 0.08 * Math.sin(Date.now() / 150) : picked ? 0.28 : 0.17); g.rectangle(clip(S), t, clip(E) - clip(S), h); g.fill(); }
-    if (hover && !drag && hover.row === i && pos) { var hv = fromClick(hover.b); if (hv) { col(C.text, 0.07); g.rectangle(clip(hv.S), t, clip(hv.E) - clip(hv.S), h); g.fill(); } }
-    var l = lanes[r.dev], inside = function (b) { return S !== null && b >= S && b < E; };
+    if (!fr && hover && !drag && hover.row === i && pos) { var hv = fromClick(hover.b); if (hv) { col(C.text, 0.07); g.rectangle(clip(hv.S), t, clip(hv.E) - clip(hv.S), h); g.fill(); } }
+    var inside = function (b) { return S !== null && b >= S && b < E; };
     if (l && l.p) {
         // levels, 100 ms each, combined into 2-pixel columns; inside the region bright, outside dim
         var PX = 2, nc = Math.ceil(LW / PX), v = new Float32Array(nc), into = new Uint8Array(nc), kx = ppb() / PX;
@@ -269,7 +300,7 @@ function paintRow(g, C, r, i, y, rh, X, clip, col, text, fit) {
 }
 
 function zone(x, y) {                     // -1: ruler, 0..: a lane, null: elsewhere
-    if (!pos || !geo.rows.length || x < LX || x > LX + LW || y < TOP - 4 || y >= geo.bottom + RULER) return null;
+    if (!pos || freeNow() || !geo.rows.length || x < LX || x > LX + LW || y < TOP - 4 || y >= geo.bottom + RULER) return null;
     return y >= geo.bottom ? -1 : rowAt(y);
 }
 function onidle(x, y) {
@@ -285,6 +316,7 @@ function ondrag(x, y, but) {
     if (!+but) { var d = drag; drag = null; if (d.moved) pick(sel); }     // released
 }
 function onclick(x, y) {
+    if (y < 62 && pos && pos.free && !sel) { messnamed(BUS, "freeoff", pos.free.off ? 0 : 1); pos.free.off = !pos.free.off; dirty = true; mgraphics.redraw(); return; }
     var z = zone(x, y);
     if (z !== null) {
         var b = beatAt(x);

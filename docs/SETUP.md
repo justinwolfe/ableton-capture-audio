@@ -43,7 +43,10 @@ Live pauses for a moment when it makes a track (under a second for a plain audio
 ## 2d. The floating window
 Press **Window** (top right of any Capture device's display) for one floating window that covers the whole set: a lane per input with its last 16 bars, the capture length, CAPTURE and Undo. Drag across lanes to pick bars and tracks, then CAPTURE. Drag a corner to resize it. Any device's Window button opens and closes the same one, and it can be mapped. It comes back where you left it while the set is open; after reopening the set it starts in the default place.
 
-## 2e. A knob for Move (optional)
+## 2e. Playing with the transport stopped
+Nothing to set up. Play, press CAPTURE, and you get a raw clip of everything since the last pause of 8 seconds or more. The readout says "Free take" and how long it is; click it to go back to bars. MIDI tracks have to be armed, as usual.
+
+## 2f. A knob for Move (optional)
 **Move** (next to Window) slides the highlighted bars earlier: 0 is now, -3 is three bars before that. Turn on MIDI map mode (Cmd+M), click **Move**, turn the knob, then check the mode at the bottom of Live's window: **Absolute** for a fixed knob, or the **Relative** mode that matches your endless encoder (if it runs the wrong way or jumps, try the next one). For a fixed knob, Settings → Link, Tempo & MIDI → Takeover Mode **None** feels best, because the knob's position always means "this many bars before now". Map it on one device only: it moves the bars for the whole set.
 
 ## 3. Map your buttons

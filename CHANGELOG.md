@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-31
+- **Capture with the transport stopped: the free take.** Play without pressing play in Live, then CAPTURE: everything since the last pause of 8 seconds or more becomes a raw clip, on the same layers as always. Audio is unwarped and unlooped from a file cut 0.5 s before the first sound; notes keep their timing at the current tempo, unquantized, no loop. Nothing is launched, so the transport stays stopped. Up to about 2 minutes 25 for audio, 10 minutes for notes.
+  - Link works as usual: whoever played gets a clip, and all clips share one start. Checked in Live on test tracks (a click and a note fired together): 12 of 12 notes 1.7 ms from their clicks, no drift. Undo takes the whole take back.
+  - The device and the window show the take in seconds, and CAPTURE shows its length. If nothing was played since the stop (a last chord ringing out doesn't count), a press takes bars as before. Click the readout to switch between the take and the bars; choosing a length switches to bars.
+  - Playing on after a free take: the next press takes only the new part.
+  - `tests/free_test.js`
+- **Fixed: "Only ~4 bars of history" when capturing from the exact spot where playback was started** (for example bars 1-4 from a standing start) on a track with latency 0. `tests/start_test.js`
+- **Fixed: padding before the loop could include minutes of time spent stopped**, if playback had been stopped shortly before. The loop itself was right.
+
 ## 2026-12-24
 - **Fixed: changing the length from the floating window while the bars were moved** only showed after moving them again. The highlight now resizes at once, whichever device the length is changed on. A new length also replaces a block dragged in the window, as it already did on the device.
 - **Fixed: Move could pick the wrong bars** when its device was off screen and playback had restarted from another place. The length button now also stays lit in the window while the bars are moved, and moved bars are dropped if the song jumps back to before them.

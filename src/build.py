@@ -66,7 +66,11 @@ if MIDI:
     # script, which has to wait while Live is busy). Right to left: read the clock first, then send both.
     tib = box("t i b", rect=(80, 0, 40, 22), inl=1, outl=2, outtypes=["int", "bang"])
     now_ = box("snapshot~", rect=(160, 20, 65, 22), inl=2, outl=1, outtypes=["float"])
-    pkb = box("pack i f", rect=(80, 25, 60, 22), inl=2, outl=1)
+    pkb = box("pack i f f", rect=(80, 25, 60, 22), inl=3, outl=1)
+    # and where the ring is recording: a clock that keeps running while the transport is stopped
+    nrec = box("snapshot~", rect=(230, 20, 65, 22), inl=2, outl=1, outtypes=["float"])
+    wire(tib, 1, nrec, 0)
+    wire(nrec, 0, pkb, 2)
     wire(mi, 0, tib, 0)
     wire(tib, 1, now_, 0)
     wire(now_, 0, pkb, 1)
@@ -132,6 +136,7 @@ else:
 wire(addp, 0, rec, 2)
 if MIDI:
     wire(addp, 0, now_, 0)
+    wire(rec, 0, nrec, 0)
 ring = box("buffer~ ---capring 2000 3", rect=(460, 300, 160, 22), inl=1, outl=2, outtypes=["float", "bang"])
 calb = box("buffer~ ---capcal 100 2", rect=(460, 360, 160, 22), inl=1, outl=2, outtypes=["float", "bang"])
 outb = box("buffer~ ---capout 100 2", rect=(460, 330, 160, 22), inl=1, outl=2, outtypes=["float", "bang"])

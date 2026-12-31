@@ -120,6 +120,17 @@ Live keeps a path listener per `LiveAPI` object. When V8 garbage-collects one th
 - Boxes earlier in the `boxes` list are drawn in front, so the Window button is moved to the start.
 - `tests/window_test.js` covers the open/close logic.
 
+### Free takes: transport stopped (2026-12-31)
+- The ring records all the time; only the grid is missing. `freeSpan()` finds what was played since the stop, back to a pause of `FREE_GAP` (8 s): audio from the 100 ms levels (`LEV`, times in `LEVT`, threshold as in Link: Auto, at least `FREE_MIN` 1.5 s of it, a chord ringing out after the stop skipped), MIDI from at least 2 notes with `free` set. Then `FREE_PRE`/`FREE_TAIL` are added (audio only).
+- **Clocks.** Every ring has its own sample counter, so spans are computer time in ms. `absNow()` unwraps the ring position and keeps `ANCH.o`, the smallest (clock − samples) difference of the last 10-20 s: reading is only ever late, so the minimum is the true offset. Notes get the ring position in the patch (`snapshot~` on `record~`'s sync outlet, third number of `mb`), since the beat clock stands still. On the bus, times are seconds since 2026-01-01 (`toBus`/`fromBus`).
+- **A press:** `askFree()` sends `freeq`; linked devices answer `freea` with their spans; 50 ms later `freeMerge()` joins the ones that touch and `freego` names the devices and the shared span. Each runs `captureFree()`. Nobody has anything: an ordinary press. `JOB.free` (seconds) and `meta.free` change the wording and the placement: no warp, no loop, no launch.
+- `FREE.done` (last take) makes the next press take only what's new, or the same again if nothing is. Undo clears it.
+- Priority: bars selected by hand or with Move, then the free take, then bars. `freeoff` (readout click, or choosing a length) prefers bars until the transport changes. The round length buttons and "Capture N" always take bars.
+- Display: `fspan` twice a second between devices, `paintFree()` in the device, `ftake` for the window, where `now()`, `left()` and `ppb()` switch from beats to seconds.
+- Notes played while stopped have `free` set and are left out of everything that thinks in bars.
+- Live's own Capture MIDI still works beside it. It isn't used because it guesses a tempo, may start playback, and puts the clip on the input track instead of a layer.
+- Testing while stopped needs sources that run without the transport: a small device with a `metro` making notes, and one clicking on the same `metro` through a named send.
+
 ### The display
 - **Performance model** (2026-12-20): `viewFrame()` ticks at 25 fps but skips frames: visible = painted in the last 400 ms (Max only paints on-screen UI); hidden → 1 Hz, no display work (MIDI still runs `updatePeaks` for jump detection); visible + stopped + idle → 8 fps. Song state comes from LiveAPI observers in `songObservers()` (keep references in `SONG.obs`); `songTimeRef()` estimates `current_song_time` between 1 Hz resyncs; `updatePeaks()` resyncs at once when the beat clock jumps by more than 2 beats from where it should be. Peaks catch up from `readIdx` in 4-second chunks per frame. The waveform is drawn as ≤175 2-px columns. Measure with an instrumented copy (count `getNum`/`getStr` calls, time `viewFrame` and `paint`, log every 10 s): the numbers above came from that. Polling Live from a device is what made track creation freeze for 10+ s, so keep per-frame LiveAPI calls at zero.
 - **Progress** (`VIEW.work`): `doCapture()` starts it ("Saving N bars", "Writing audio"/"Collecting notes"); `announceDest()` (called by `placeClip`/`placeNotes` with a dry run of `destTrack(src, true)`) updates it to the destination, or, when a track must be made, shows "Making a new layer… Live may pause" and re-enters the placer after `BEFORE_SLOW_MS` (150 ms) so the display is drawn before Live freezes. `undoLast()` does the same before `delete_track`. Every ending goes through `status()` → `workSettle()`: "Captured…/Undone…" = success (their flash is set by the caller), "Cancelled"/"…skipped…" = quiet, anything else = a "Not captured" flash with the reason. `VIEW.work` clears itself after 45 s at the latest. The CAPTURE button reads SAVING… / UNDOING… / ✓ DONE / NOT SAVED.
@@ -140,7 +151,7 @@ Live keeps a path listener per `LiveAPI` object. When V8 garbage-collects one th
 **Layer block:** the run of audio tracks directly to the right of an input track whose input is set to **No Input**. A track with a live input (your next instrument) ends the block. That's why Guitar layers never land on Bass DI.
 
 ### Things to know
-- **The transport must be running.** The bar grid comes from Live's transport.
+- **Bars need the transport**, because the grid comes from it. With the transport stopped, CAPTURE makes a free take instead (below).
 - **History:** 150 seconds of history per device. At 110 BPM in 4/4 that's about 68 bars.
 - **Memory:** about 86 MB per device at 48 kHz (3 channels of 32-bit float).
 - **Files:** captures are 32-bit float WAVs in `Samples/Captured Audio`. **File → Collect All and Save** copies them into a project.

@@ -165,6 +165,7 @@ function keepListening() {
 // ("bars <index>": the set loading, Push, automation) and the round capture buttons (quick). Setting it
 // captures nothing.
 function setLength(nb) {
+    barsNotFree();
     if (nb !== P.bars) {
         P.bars = nb;
         VIEW.sel = null;                // a new length replaces bars picked in the timeline
@@ -189,7 +190,7 @@ function lengthbtn(nb, v) {
     LENLIT[nb] = v;
     if (!lengthsReady) return;          // values arriving while the set loads: Bars decides
     if (v) { if (nb !== P.bars) setLength(nb); }
-    else if (nb === P.bars) later(20, syncLengths);     // clicked the lit one: it stays lit
+    else if (nb === P.bars) { barsNotFree(); later(20, syncLengths); }     // clicked the lit one: it stays lit
 }
 // exactly one length button lit
 function syncLengths(all) {
@@ -468,6 +469,7 @@ function pressed(v, nb) {
         if (VIEW.pending && VIEW.pendingJob) { captureNow(Enow); return; }
         if (VIEW.sel) { commitSelection(); return; }
         if (winSel()) { commitWinSel(); return; }
+        if (askFree(function () { trigger(undefined, Eauto); })) return;       // stopped, and something was played since
         trigger(undefined, Eauto);
     });
 }
@@ -487,6 +489,7 @@ function takeBack() {
     // The last capture may have been made by other tracks only (Link: Sel or Auto), so go by the last
     // press this device knows about, and let whichever devices captured for it undo theirs.
     var id2 = JOB && !JOB.undone ? JOB.id : LAST ? LAST.job : null;
+    FREE.done = 0;
     if (!id2) { status("Nothing to undo"); return; }
     if (JOB && JOB.id === id2) JOB.undone = true;
     var mine = LAST && LAST.job === id2;
@@ -695,7 +698,7 @@ function walkTargets(info, n, targets) {
     var inc = info.tempo / 60 / sr;   // expected beats per sample
     var maxJump = 0.25;               // forward jumps up to this are real time (host vector hiccups)
     var CH = 16384;
-    var done = false;
+    var done = false, moved = idx;    // moved: where the song was last seen moving
     // exact hit on newest sample
     while (ti < targets.length && Math.abs(pos - targets[ti]) < 1e-9) { found[ti++] = idx; }
     while (!done && steps < maxSteps) {
@@ -708,6 +711,7 @@ function walkTargets(info, n, targets) {
             if (!(d >= 0 && d < maxJump)) d = 0; // relocation / loop wrap: no musical time passes
             var newPos = pos - d;
             var curIdx = idx - (cnt - q);
+            if (d > 0) moved = curIdx;
             while (ti < targets.length && newPos < targets[ti]) {
                 // target lies between this sample and the next (later) one: count back from the later one
                 var back = Math.round((pos - targets[ti]) / inc);
@@ -721,7 +725,9 @@ function walkTargets(info, n, targets) {
         }
         idx -= cnt; steps += cnt;
     }
-    return { found: found, done: done, pos: pos };
+    // bars that begin right where playback was started (nothing before them to cross the line)
+    while (ti < targets.length && pos - targets[ti] < 0.02) found[ti++] = moved;
+    return { found: found, done: ti >= targets.length, pos: pos };
 }
 
 function doCaptureInner(j) {
@@ -747,7 +753,8 @@ function doCaptureInner(j) {
         return;
     }
     var preBars = 0;                             // padding before: as many whole bars as the history holds
-    while (preBars < padBars && found[nWin + preBars] !== undefined) preBars++;
+    var barSamps = j.barLen * 60 / info.tempo * sr;   // and not across a stop: the time spent stopped would come along
+    while (preBars < padBars && found[nWin + preBars] !== undefined && found[nWin + preBars - 1] - found[nWin + preBars] < 1.25 * barSamps) preBars++;
 
     var winStart = found[j.bars];
     var endIdx = found[0];
@@ -910,7 +917,7 @@ function announceDest(src, meta, again) {
     meta.planned = true;
     var plan;
     try { plan = destTrack(src, true); } catch (e) { return false; }
-    if (!plan.create) { workPhase("Saving " + plural(meta.bars), "\u2192 " + plan.name); return false; }
+    if (!plan.create) { workPhase("Saving " + amount(meta), "\u2192 " + plan.name); return false; }
     workPhase("Making a new layer", plan.name + "  \u00b7  Live may pause for a moment");
     later(BEFORE_SLOW_MS, function () {
         try { again(); } catch (e) { status("Error placing clip: " + e); log(e && e.stack ? e.stack : e); }
@@ -1038,29 +1045,37 @@ function placeClip(path, markers, meta) {
     var clip = live(slot.path + " clip");
     if (!clip.id || +clip.id === 0) { status("Live refused the clip (" + path + ")"); return; }
 
-    var L = meta.bars * meta.barLen;
-    clip.set("warping", 1);
-    var wmOk = setWarpMarkers(clip, markers, meta);
-    clip.set("looping", 1);
-    clip.set("loop_end", L);
-    clip.set("loop_start", 0);
-    clip.set("end_marker", L);
-    clip.set("start_marker", 0);
-    var clipName = meta.bars + " bar" + (meta.bars > 1 ? "s" : "") + " " + clockStr();
+    var wmOk = true;
+    if (meta.free) {                               // raw, as if you had recorded it: no warping, no loop
+        clip.set("warping", 0);
+        clip.set("looping", 0);
+        clip.set("start_marker", 0);
+        clip.set("end_marker", meta.fileSec);
+    } else {
+        var L = meta.bars * meta.barLen;
+        clip.set("warping", 1);
+        wmOk = setWarpMarkers(clip, markers, meta);
+        clip.set("looping", 1);
+        clip.set("loop_end", L);
+        clip.set("loop_start", 0);
+        clip.set("end_marker", L);
+        clip.set("start_marker", 0);
+    }
+    var clipName = amount(meta, true) + " " + clockStr();
     clip.set("name", clipName);
     LAST = { job: meta.job, slotPath: slot.path, clipName: clipName, trackPath: trk.path, trackName: trk.name, created: !!trk.created };
-    VIEW.flash = { kind: "captured", t: Date.now(), text: "Captured " + meta.bars + " bar" + (meta.bars > 1 ? "s" : ""),
+    VIEW.flash = { kind: "captured", t: Date.now(), text: "Captured " + amount(meta),
                    sub: "\u2192 " + trk.name + "  \u00b7  double-tap or Undo to take it back" };
     if (!wmOk) VIEW.flash = { kind: "failed", t: Date.now(), text: "Check the timing", btn: "CHECK",
                               sub: "Clip made on " + trk.name + ", but Live refused its bar lines" };
     tellVerdict(meta.job, 2, trk.name);
 
     var launched = "";
-    if (P.launch) {
+    if (P.launch && !meta.free) {
         launched = launchInPhase(clip, meta);
         try { if (getNum(trk.api || live(trk.path), "current_monitoring_state") === 0) launched += " (track is set to monitor In, so you won't hear it)"; } catch (e) { }
     }
-    status("Captured " + meta.bars + " bar" + (meta.bars > 1 ? "s" : "") + " -> " + trk.name +
+    status("Captured " + amount(meta) + " -> " + trk.name +
         " slot " + (slot.index + 1) + (wmOk ? "" : " (warp check!)") + launched);
 }
 
@@ -1291,7 +1306,7 @@ function songObservers() {
     watch("live_set", "tempo", function (v) { if (+v > 0) SONG.tempo = +v; });
     watch("live_set", "signature_numerator", function (v) { if (+v > 0) SONG.num = +v; });
     watch("live_set", "signature_denominator", function (v) { if (+v > 0) SONG.den = +v; });
-    watch("live_set", "is_playing", function (v) { SONG.playing = +v ? true : false; SONG.resync = true; if (SONG.playing) { SONG.playT = Date.now(); dropSel(); } });
+    watch("live_set", "is_playing", function (v) { SONG.playing = +v ? true : false; SONG.resync = true; FREE.stop = Date.now(); FREE.off = false; FREE.span = null; FREE.done = 0; if (SONG.playing) { SONG.playT = Date.now(); dropSel(); } });
     watch("live_set view", "selected_track", function () { SONG.selDirty = true; });
     SONG.ok = true;
     return true;
@@ -1329,6 +1344,7 @@ function viewFrame() {
     var interval = !visible ? 1000 : (SONG.playing || busy) ? 40 : 120;
     if (now - lastFrameT < interval - 5) return;
     lastFrameT = now;
+    try { freeTick(); } catch (e) { }
     if (visible || IS_MIDI) { try { updatePeaks(visible); } catch (e) { } }   // MIDI: keep watching for position jumps
     if (visible) { try { updateCapButton(viewState()); } catch (e) { } }
     mgraphics.redraw();                // if we're on screen this paints (and marks us visible)
@@ -1453,6 +1469,9 @@ function viewState() {
     }
     if (ws && !VIEW.sel && !VIEW.pending && !VIEW.work && !(VIEW.flash && now - VIEW.flash.t < 3000))
         return { big: "Selection \u00b7 " + plural(ws.n), small: barRange(ws.S, ws.E, bl, true) + "  \u00b7  picked in the window" + (ws.mine ? "" : ", not this track"), btn: "CAPTURE SEL", inactive: !ws.mine };
+    var fr = !VIEW.sel && !ws && !VIEW.work && !VIEW.pending && !(VIEW.flash && now - VIEW.flash.t < 3000) ? freeShown() : null;
+    if (fr) return { big: "Free take  " + mmss(fr.sec), small: (fr.mine ? "Played with the transport stopped" : "On " + fr.who) + "  \u00b7  click here for bars",
+                     btn: "CAPTURE " + mmss(fr.sec), free: fr };
     if (P.group === 2 && VIEW.selMine === false && !VIEW.pending)
         return { big: "Inactive", small: "Track not selected (Link: Sel)", btn: "CAPTURE " + P.bars, inactive: true };
     if (VIEW.work && now - VIEW.work.t > 45000) VIEW.work = null;      // never stay stuck
@@ -1477,7 +1496,7 @@ function viewState() {
                  small: barRange(sl.S, sl.E, bl, true) + (sl.raw && sl.raw !== sl.n ? " (snapped from " + sl.raw + ")" : "") + "  \u00b7  CAPTURE or double-click to make the clip",
                  btn: "CAPTURE SEL" };
     }
-    if (!VIEW.playing) return { big: "Review", small: "Transport stopped \u00b7 click or drag bars to select", btn: "CAPTURE " + P.bars, review: true };
+    if (!VIEW.playing) return { big: "Review", small: freeShown(true) ? "Transport stopped  \u00b7  click here for the free take" : "Transport stopped \u00b7 click or drag bars to select", btn: "CAPTURE " + P.bars, review: true };
     var E = VIEW.E, S = E - P.bars * bl;
     var recent = VIEW.status && now - VIEW.statusT < 5000 && !(VIEW.flash && VIEW.statusT < VIEW.flash.t + 500);
     return { big: plural(P.bars) + "  " + barRange(S, E, bl, false).replace(/^bars? /, ""),
@@ -1519,6 +1538,8 @@ function paint() {
     var small = fitText(g, String(st.small || ""), W - 16);
     rgba(C.text, 0.72); g.move_to(8, 30); g.show_text(small);
     if (!VIEW.ok) return;
+    var kept = JOB && JOB.free && !SONG.playing && (st.working || st.flash) ? { S: JOB.S, E: JOB.E } : null;    // the free take being saved, or just saved
+    if (st.free || kept) { paintFree(g, C, st.free || kept, W, H); return; }
 
     var bl = VIEW.bl, top = HEAD + 4, bot = H - 14, mid = (top + bot) / 2, amp = (bot - top) / 2 - 1;
     var right = VIEW.now + 0.6 * bl, left = right - WINDOW_BARS * bl, ppb = W / (right - left);
@@ -1696,6 +1717,8 @@ function selectionFromDrag(x0, x1) {
 function onclick(x, y) {
     lastInteractT = Date.now();
     if (!VIEW.ok) return;
+    if (y < HEAD && freeShown(true)) { messnamed(BUS, "freeoff", FREE.off ? 0 : 1); freeoff(FREE.off ? 0 : 1); return; }
+    if (freeShown() && !VIEW.sel && !winSel()) return;       // the lane shows time, not bars
     VIEW.drag = { x0: x, moved: false };
     if (winSel()) { dropSel(); messnamed(BUS, "wselect", 0, 0, 0, 0); }   // the latest selection counts
     var b = beatAtX(x);
@@ -1709,7 +1732,8 @@ function ondrag(x, y, but) {
     if (!but) VIEW.drag = null;                               // mouse released
 }
 function ondblclick(x, y) {
-    if (!VIEW.ok) return;
+    if (!VIEW.ok || y < HEAD) return;
+    if (freeShown() && !VIEW.sel) { lastPress = 0; pressed(1); return; }
     if (!VIEW.sel) VIEW.sel = selectionFromClick(x);
     if (VIEW.sel) { lastPress = 0; commitSelection(); }
 }
@@ -1975,9 +1999,9 @@ function watchJumps(raw, playing) {
 
 // raw MIDI byte, and the beat (0-64) the patch read off the clock the moment it arrived. Reading the clock
 // here instead would be late whenever Live is busy: notes played while it makes a track would bunch up.
-var mbeat;
-function mb(b, beat) {
-    b = +b; mbeat = beat;
+var mbeat, mphase;            // mphase: where the ring was recording at that moment (0-1), a clock that runs while stopped
+function mb(b, beat, phase) {
+    b = +b; mbeat = beat; mphase = phase;
     if (b >= 0xF8) return;                         // realtime: ignore
     if (b >= 0x80) { mstat = b; mbuf = []; if (b >= 0xF0) mstat = 0; return; }
     if (!mstat) return;
@@ -1998,7 +2022,7 @@ function midiEvent(type, ch, a, b) {
     var t = mbeat === undefined ? rawNow() : unwrap(+mbeat, cstGuess());
     if (t === null) return;
     if (type === 0x90 && b > 0) {
-        var n = { s: t, e: null, p: a, v: b, q: noteSeq++, t: Date.now() };
+        var n = { s: t, e: null, p: a, v: b, q: noteSeq++, t: Date.now(), w: noteTime(), we: null, free: SONG.ok && !SONG.playing };
         NOTES.push(n);
         var k = ch + ":" + a;
         (ACTIVE[k] = ACTIVE[k] || []).push(n);
@@ -2009,7 +2033,7 @@ function midiEvent(type, ch, a, b) {
         if (b >= 64) { SUSTAIN[ch] = true; return; }
         SUSTAIN[ch] = false;
         var held = SUSTAINED[ch] || [];
-        for (var i = 0; i < held.length; i++) if (held[i].e === null) held[i].e = t;
+        for (var i = 0; i < held.length; i++) if (held[i].e === null) { held[i].e = t; held[i].we = noteTime(); }
         SUSTAINED[ch] = [];
         return;
     }
@@ -2017,7 +2041,7 @@ function midiEvent(type, ch, a, b) {
     if (!list || !list.length) return;
     var note = list.shift();
     if (SUSTAIN[ch]) (SUSTAINED[ch] = SUSTAINED[ch] || []).push(note);
-    else note.e = t;
+    else { note.e = t; note.we = noteTime(); }
 }
 
 var EARLY = 0.125;   // notes played up to a 1/32 note early still belong to the bar they lead into
@@ -2029,7 +2053,7 @@ function notesIn(S, E, latB, padB, nowM) {
     var out = [], inWin = 0, lo = S - (padB || 0), hi = E + (padB || 0);
     for (var i = 0; i < NOTES.length; i++) {
         var n = NOTES[i];
-        if (n.q < cutSeq) continue;
+        if (n.q < cutSeq || n.free) continue;
         var s = n.s - latB;
         if (s < lo - EARLY || s >= hi - EARLY) continue;
         var win = s >= S - EARLY && s < E - EARLY;
@@ -2089,19 +2113,22 @@ function placeNotes(notes, meta) {
     var clip = live(slot.path + " clip");
     if (!clip.id || +clip.id === 0) { status("Live refused the clip"); return; }
     clip.call("add_new_notes", { notes: notes });
-    clip.set("looping", 1);
-    clip.set("loop_end", L);
-    clip.set("loop_start", 0);
+    if (meta.free) clip.set("looping", 0);
+    else {
+        clip.set("looping", 1);
+        clip.set("loop_end", L);
+        clip.set("loop_start", 0);
+    }
     clip.set("end_marker", L);
     clip.set("start_marker", 0);
-    var clipName = plural(meta.bars) + " " + clockStr();
+    var clipName = amount(meta, true) + " " + clockStr();
     clip.set("name", clipName);
     LAST = { job: meta.job, slotPath: slot.path, clipName: clipName, trackPath: trk.path, trackName: trk.name, created: !!trk.created };
-    VIEW.flash = { kind: "captured", t: Date.now(), text: "Captured " + plural(meta.bars),
+    VIEW.flash = { kind: "captured", t: Date.now(), text: "Captured " + amount(meta),
                    sub: "\u2192 " + trk.name + "  \u00b7  " + notes.inWindow + " note" + (notes.inWindow === 1 ? "" : "s") + "  \u00b7  double-tap or Undo to take it back" };
     tellVerdict(meta.job, 2, trk.name);
-    var launched = P.launch ? launchInPhase(clip, meta) : "";
-    status("Captured " + plural(meta.bars) + " (" + notes.inWindow + " notes) -> " + trk.name + " slot " + (slot.index + 1) + launched);
+    var launched = P.launch && !meta.free ? launchInPhase(clip, meta) : "";
+    status("Captured " + amount(meta) + " (" + notes.inWindow + " notes) -> " + trk.name + " slot " + (slot.index + 1) + launched);
 }
 
 // notes of a MIDI clip as [{pitch, start_time, ...}]
@@ -2147,6 +2174,7 @@ function drawNotes(g, C, X, left, right, top, bot, regS, regE, st) {
     for (var i = NOTES.length - 1; i >= 0; i--) {
         var n = NOTES[i];
         if (n.q < cutSeq) break;
+        if (n.free) continue;
         var s = n.s - latB, e = n.e === null ? VIEW.now : n.e - latB;
         if (e < left) { if (s < left - 64) break; continue; }
         if (s > right) continue;
@@ -2358,6 +2386,7 @@ function lev(x) {
     var i = levI;
     LEV[i] = toDb(+x); levI = (levI + 1) % LEV_N; levTotal++; if (levCount < LEV_N) levCount++;
     try { levStamp(i); } catch (e) { LEVP[i] = NaN; }
+    levTime(i);
 }
 // Where in the song each level was heard (beats, before latency), for the window's lanes. NaN = stopped.
 // Never calls into Live except for one position read every 5 s.
@@ -2453,17 +2482,23 @@ var autoLiveC = { t: 0, on: false };
 function autoLive() {
     if (Date.now() - autoLiveC.t < 500) return autoLiveC.on;
     autoLiveC.t = Date.now();
+    if (SONG.ok && !SONG.playing && FREE.span && !FREE.off) return (autoLiveC.on = true);
     var bl = SONG.ok ? SONG.num * 4 / SONG.den : VIEW.bl, tempo = SONG.ok ? SONG.tempo : VIEW.tempo, beats = P.bars * bl;
     if (IS_MIDI) {
         autoLiveC.on = false;
         for (var i = NOTES.length - 1; i >= 0 && !autoLiveC.on; i--) {
             if (NOTES[i].q < cutSeq || NOTES[i].s < VIEW.now - beats) break;
+            if (NOTES[i].free) continue;
             autoLiveC.on = true;
         }
         return autoLiveC.on;
     }
     var n = Math.min(levCount, Math.round(beats * 600 / tempo)), a = [];
-    for (var k = n; k > 0; k--) a.push(LEV[mod(levI - k, LEV_N)]);
+    for (var k = 1; k <= levCount && a.length < n; k++) {       // stopped: only what was heard while it played, like the bars
+        var li = mod(levI - k, LEV_N);
+        if (!SONG.ok || SONG.playing || !isNaN(LEVP[li])) a.push(LEV[li]);
+    }
+    a.reverse();
     autoLiveC.on = a.length > 5 && judgeLevels(a, 0.1, learnedFloor()).on;
     return autoLiveC.on;
 }
@@ -2495,14 +2530,14 @@ function verdict(id, from, v, name) {
     var g = JOB.got[from] || (JOB.got[from] = { n: JOB.order++ });
     g.v = v; g.name = String(name);
     if (v === 2) {
-        VIEW.flash = { kind: "captured", t: Date.now(), text: "Captured " + plural(JOB.bars),
+        VIEW.flash = { kind: "captured", t: Date.now(), text: "Captured " + amount(JOB),
                        sub: "\u2192 " + autoNames(2) + "  \u00b7  double-tap or Undo to take it back" };
     } else if (v === 0 && !JOB.check) {
         // nobody at all? (everyone judges the same bars, so the answers arrive together)
         JOB.check = true;
         later(1500, function () {
             if (!JOB || JOB.id !== id || JOB.undone || autoNames(1)) return;
-            VIEW.flash = { kind: "failed", t: Date.now(), text: JOB.hand ? "Nothing in those bars" : "Nobody was playing", btn: "NOTHING",
+            VIEW.flash = { kind: "failed", t: Date.now(), text: JOB.free ? "Nothing to keep" : JOB.hand ? "Nothing in those bars" : "Nobody was playing", btn: "NOTHING",
                            sub: JOB.hand ? "Try other bars or tracks" : "Drag over bars, then CAPTURE, to keep them anyway" };
         });
     }
@@ -2551,7 +2586,7 @@ function winclosed() {                   // also when it's closed with its own c
     outlet(0, "wtp", "state", 0, uid);
 }
 function winopen(origin) {
-    LANE.reset = true;
+    LANE.reset = true; FREE.sent = 0;
     if (origin !== uid && WIN.open) closeWindow();
     heardWindow(origin);
     if (MOVE.mine && WINSEL) later(60, function () { if (MOVE.mine && WINSEL) messnamed(BUS, "wshift", uid, WINSEL.S, WINSEL.E, WINSEL.n); });
@@ -2596,12 +2631,15 @@ function sendRow() {
     messnamed(BUS, "row", uid, WATCH.name || "-", MODE, WATCH.idx, autoLive() ? 1 : 0, Math.round(level * 10) / 10, phase,
               pj ? pj.E : 0, pj ? pj.bars : JOB ? JOB.bars : P.bars, P.group === 2 && VIEW.selMine === false ? 1 : 0, MINE ? MINE.layer : "-");
     sendLane();
+    sendFree();
     if (!WIN.open) return;
     if (SONG.resync || now - SONG.cstT > 1000) resyncSongTime();
     var info = { tempo: SONG.tempo, cst: songTimeRef(), playing: SONG.playing }, n = newest(info), bl = SONG.num * 4 / SONG.den;
     if (n) {
-        var p = n.pos - latencyBeats(info, true), E = predictEnd(p, bl, SONG.playing, P.bars);
-        messnamed(BUS, "wpos", uid, p, SONG.tempo, SONG.playing ? 1 : 0, bl, P.bars, E - P.bars * bl, E, P.group, P.snap);
+        var p = n.pos - latencyBeats(info, true), E = predictEnd(p, bl, SONG.playing, P.bars), fr = freeShown(true);
+        if (fr && fr.mine) fr.who = (WATCH.name || "-") + (fr.who ? ", " + fr.who : "");
+        messnamed(BUS, "wpos", uid, p, SONG.tempo, SONG.playing ? 1 : 0, bl, P.bars, E - P.bars * bl, E, P.group, P.snap,
+                  fr ? toBus(fr.S) : 0, fr ? toBus(fr.E) : 0, FREE.off ? 1 : 0, toBus(now), fr && fr.who || "-");
     }
     if (VIEW.flash && VIEW.flash !== WIN.flash) { WIN.flash = VIEW.flash; messnamed(BUS, "wsay", uid, VIEW.flash.kind, VIEW.flash.text, VIEW.flash.sub || "-"); }
 }
@@ -2642,6 +2680,7 @@ function sendLane() {
         for (i = NOTES.length - 1; i >= 0; i--) {
             var n = NOTES[i];
             if (n.q < cutSeq || n.s < raw - span - 64) break;
+            if (n.free) continue;
             if ((n.e === null ? raw : n.e) < raw - span) continue;
             var st = n.e === null ? 1 : 2;
             if (!first && n.w === st) continue;
@@ -2755,3 +2794,237 @@ function lane() { }
 function notes() { }
 function wpos() { }
 function wsay() { }
+
+// ================================================================ free takes: capture with the transport stopped
+// The ring never stops recording. What's missing without the transport is a grid, so there are no bars to
+// count back: instead, a take is everything played since the transport stopped, back to the last long pause.
+// It becomes a plain clip: no warping, no loop, never launched. Linked tracks share one start, so they line up.
+//
+// Time here is the computer's clock in ms, which all devices share. ANCH ties it to each ring: the sample
+// clock is read many times, and the smallest difference is the exact one (reading is only ever late).
+var FREE_GAP = 8000, FREE_PRE = 500, FREE_TAIL = 1500, FREE_MIN = 1.5, FREE_MIDI_MAX = 600000;
+var FREE = { stop: 0, from: 0, done: 0, off: false, span: null, t: 0, others: {}, ask: null, sent: 0, said: false };
+var T0 = 1767225600000;                   // on the bus, times are seconds since 2026-01-01
+function toBus(ms) { return ms ? (ms - T0) / 1000 : 0; }
+function fromBus(s) { return +s ? +s * 1000 + T0 : 0; }
+var ANCH = { F: 0, o: 0, cur: 0, prev: null, t: 0 };
+var LEVT = new Float64Array(LEV_N), levLast = { a: 0, w: 0 };
+
+function absNow() {                       // samples recorded so far, on a scale that never wraps
+    if (!RING || !sr) return null;
+    var h = readHead(); if (h === null) return null;
+    var F = frames(), now = Date.now(), est = (now - ANCH.o) * sr / 1000, abs = h + F * Math.round((est - h) / F);
+    if (ANCH.F !== F || Math.abs(abs - est) > 0.2 * sr) {         // new ring, or audio was off (sleep, driver change)
+        ANCH = { F: F, o: now - h * 1000 / sr, cur: now - h * 1000 / sr, prev: null, t: now };
+        FREE.from = now;
+        return h;
+    }
+    var o = now - abs * 1000 / sr;
+    if (now - ANCH.t > 10000) { ANCH.prev = ANCH.cur; ANCH.cur = o; ANCH.t = now; } else ANCH.cur = Math.min(ANCH.cur, o);
+    ANCH.o = ANCH.prev === null ? ANCH.cur : Math.min(ANCH.prev, ANCH.cur);
+    return abs;
+}
+function absAt(ms) { return Math.round((ms - ANCH.o) * sr / 1000); }
+function levTime(i) {                     // when each level was heard; after a freeze they arrive in a heap, 100 ms apart
+    var now = Date.now(), wait = now - levLast.a, next = levLast.w + 100;
+    levLast.a = now;
+    if (levLast.w && now - next < 5000 && now - next > 150 && (wait > 250 || wait < 40)) levLast.w = next; else levLast.w = now;
+    LEVT[i] = levLast.w;
+    if (SONG.ok) absNow();
+}
+function noteTime() {
+    var a = absNow();
+    if (a === null || mphase === undefined) return Date.now();
+    var h = +mphase * ANCH.F;
+    return ANCH.o + (h + ANCH.F * Math.round((a - h) / ANCH.F)) * 1000 / sr;
+}
+function freeLatMs() { return latencyBeats({ tempo: 60 }, true) * 1000; }   // at 60 BPM a beat is a second
+
+// what this track played since the transport stopped: { S, E } in ms, or null
+function freeSpan() {                     // what's new since the last free take, or if there's nothing new, that one again
+    if (!SONG.ok || SONG.playing || !RING || !sr) return null;
+    var base = Math.max(FREE.stop, FREE.from);
+    return (FREE.done > base && freeSince(FREE.done)) || freeSince(base);
+}
+function freeSince(from) {
+    var now = Date.now(), lat = freeLatMs(), S = null, E = null, i;
+    if (IS_MIDI) {
+        var count = 0;
+        for (i = NOTES.length - 1; i >= 0; i--) {
+            var n = NOTES[i], end = n.we === null ? now : n.we;
+            if (!n.free || n.w < from || n.w < now - FREE_MIDI_MAX || (S !== null && S - end > FREE_GAP)) break;
+            S = n.w; E = E === null ? end : Math.max(E, end); count++;
+        }
+        return count >= 2 ? { S: S - lat, E: E - lat } : null;            // one stray note isn't a take
+    }
+    from = Math.max(from, now - (frames() / sr - 2) * 1000);
+    var a = [], t = [];
+    for (i = 1; i <= levCount; i++) { var k = mod(levI - i, LEV_N); if (LEVT[k] < from + 100) break; a.push(LEV[k]); t.push(LEVT[k]); }
+    if (a.length < 6) return null;
+    a.reverse(); t.reverse();
+    var fl = learnedFloor(), own = percentile(a, 0.05), top = Math.max.apply(null, a);
+    var thr = Math.max((fl === null ? Math.min(own, FLOOR_GUESS) : Math.min(fl, own)) + AUTO_MARGIN, AUTO_MIN);
+    if (top - own < 2.5 && top < -20) return null;                          // steady hum
+    var i0 = 0, low = a[0];                                                 // the last chord ringing out after the stop isn't a take
+    while (i0 < a.length && a[i0] > thr && a[i0] < low + 4) { if (a[i0] < low) low = a[i0]; i0++; }
+    var sec = 0;
+    for (i = a.length - 1; i >= i0; i--) {
+        if (a[i] <= thr) continue;
+        if (S !== null && S - t[i] > FREE_GAP) break;
+        if (E === null) E = t[i];
+        S = t[i] - 100; sec += 0.1;
+    }
+    if (S === null || sec < FREE_MIN - 1e-6) return null;                   // putting the guitar down isn't either
+    return { S: Math.max(from, S - FREE_PRE) - lat, E: Math.min(now, E + FREE_TAIL) - lat };
+}
+function freeTick() {                     // twice a second at most; others hear about it for their displays
+    if (!SONG.ok || SONG.playing || IS_MIDI && !NOTES.length) { FREE.span = null; return; }
+    if (IS_MIDI) absNow();
+    var now = Date.now(); if (now - FREE.t < 480) return;
+    FREE.t = now; FREE.span = freeSpan();
+    var tell = P.group > 0 && (P.group !== 2 || VIEW.selMine !== false) ? FREE.span : null;
+    if (tell || FREE.said) {
+        FREE.said = !!tell;
+        messnamed(BUS, "fspan", uid, WATCH.name || sourceTrack().name, tell ? toBus(tell.S) : 0, tell ? toBus(tell.E) : 0);
+    }
+}
+function fspan(from, name, S, E) { if (from !== uid) FREE.others[from] = +E ? { name: String(name), S: fromBus(S), E: fromBus(E), t: Date.now() } : null; }
+function barsNotFree() { if (freeShown()) { messnamed(BUS, "freeoff", 1); freeoff(1); } }     // choosing a length means bars
+function freeoff(v) { FREE.off = +v ? true : false; autoLiveC.t = 0; winSoon(); }
+
+// takes that belong together: from the newest back, until a long pause in all of them
+function freeMerge(list) {
+    var fresh = list.filter(function (x) { return x.S >= FREE.done - 500; });    // someone played on after the last take
+    list = (fresh.length ? fresh : list.slice()).sort(function (x, y) { return y.E - x.E; });
+    if (!list.length) return null;
+    var m = { S: list[0].S, E: list[0].E, who: [] };
+    for (var again = true; again;) {
+        again = false;
+        for (var i = 0; i < list.length; i++) if (m.who.indexOf(list[i]) < 0 && list[i].E >= m.S - FREE_GAP) { m.who.push(list[i]); if (list[i].S < m.S) m.S = list[i].S; again = true; }
+    }
+    return m;
+}
+function freeShown(anyway) {              // what a press would take now, for the readouts; null: bars, as usual
+    if (!SONG.ok || SONG.playing || (FREE.off && !anyway)) return null;
+    var now = Date.now(), l = [], me = FREE.span ? { S: FREE.span.S, E: FREE.span.E, me: true } : null;
+    var mine = P.group !== 2 || VIEW.selMine !== false;
+    if (me && mine) l.push(me);
+    if (P.group > 0) for (var k in FREE.others) { var o = FREE.others[k]; if (o && now - o.t < 2500) l.push(o); }
+    var m = freeMerge(l); if (!m) return null;
+    return { S: m.S, E: m.E, sec: Math.max(1, (m.E - m.S) / 1000), mine: m.who.indexOf(me) >= 0, who: m.who.map(function (x) { return x.name; }).filter(Boolean).join(", ") };
+}
+// a press while stopped: ask the linked devices what they heard, then take the newest take together
+function askFree(otherwise) {
+    if (!SONG.ok || SONG.playing || FREE.off || !deviceReady) return false;
+    var id = uid + "_" + now36(), mode = P.group, own = mode !== 2 || selectedIsMine() ? freeSpan() : null;
+    if (mode === 0 && !own) return false;
+    var ask = FREE.ask = { id: id, got: own ? [{ from: uid, S: own.S, E: own.E }] : [] };
+    if (mode > 0) messnamed(BUS, "freeq", uid, id, mode);
+    later(50, function () {
+        if (FREE.ask !== ask) return;
+        FREE.ask = null;
+        var m = freeMerge(ask.got);
+        if (!m) { otherwise(); return; }
+        var a = [uid, id, toBus(m.S), toBus(m.E), mode].concat(m.who.map(function (x) { return x.from; }));
+        messnamed.apply(null, [BUS, "freego"].concat(a));
+        freego.apply(null, a);
+    });
+    return true;
+}
+function freeq(origin, id, mode) {
+    if (origin === uid || P.group === 0 || (+mode === 2 && !selectedIsMine())) return;
+    var s = freeSpan();
+    if (s) messnamed(BUS, "freea", id, uid, toBus(s.S), toBus(s.E));
+}
+function freea(id, from, S, E) { if (FREE.ask && FREE.ask.id === id) FREE.ask.got.push({ from: String(from), S: fromBus(S), E: fromBus(E) }); }
+function freego(origin, id, S, E, mode) {
+    if (handledJobs[id] || (P.group === 0 && origin !== uid)) return;
+    handledJobs[id] = 1;
+    noteJob(id, 3, 0); JOB.hand = true; JOB.free = +E - +S; JOB.S = fromBus(S); JOB.E = fromBus(E);
+    FREE.done = Date.now(); FREE.t = 0;
+    if (Array.prototype.slice.call(arguments, 5).map(String).indexOf(uid) < 0) return;
+    workStart("Saving free take", IS_MIDI ? "Collecting notes" : "Writing audio", {});
+    try { captureFree({ id: id, S: fromBus(S), E: fromBus(E) }); }
+    catch (e) { status("Error: " + e); log(e && e.stack ? e.stack : e); }
+}
+function captureFree(j) {
+    var lat = freeLatMs(), head = absNow(), i;
+    if (head === null) { status("No audio yet: is the audio engine running?"); return; }
+    if (IS_MIDI) {
+        var tempo = getNum(live("live_set"), "tempo") || 120, k = tempo / 60000, out = [], now = Date.now();
+        for (i = 0; i < NOTES.length; i++) {
+            var n = NOTES[i], w = n.w - lat;
+            if (!n.free || w < j.S - 5 || w > j.E + 5) continue;
+            out.push({ pitch: n.p, start_time: Math.max(0, w - j.S) * k, duration: Math.max(1 / 64, ((n.we === null ? now : n.we) - n.w) * k), velocity: n.v, mute: 0 });
+        }
+        tellVerdict(j.id, out.length ? 1 : 0);
+        if (!out.length) { status("No notes to keep"); return; }
+        out.inWindow = out.length;
+        placeNotes(out, { job: j.id, bars: 1, barLen: Math.max(1, Math.ceil((j.E - j.S) * k)), free: (j.E - j.S) / 1000 });
+        return;
+    }
+    var a0 = Math.max(absAt(j.S + lat), head - frames() + Math.round(sr * 0.5)), a1 = Math.min(absAt(j.E + lat), head), len = a1 - a0;
+    if (len < sr * 0.2) { status("Nothing to capture"); tellVerdict(j.id, 0); return; }
+    tellVerdict(j.id, 1);
+    OUT.send("sizeinsamps", len);
+    for (var ch = 1; ch <= 2; ch++) for (var o = 0; o < len;) { var c = Math.min(65536, len - o); OUT.poke(ch, o, readBack(ch, a0 + o + c, c)); o += c; }
+    var fname = safe(sourceTrack().name) + " " + stamp() + " free.wav", path = folder() + "/" + fname;
+    OUT.send("writewave", path);
+    status("Writing " + fname);
+    afterWrite(path, [], { job: j.id, bars: 0, free: len / sr, fileSec: len / sr, len: len }, 0);
+}
+function mmss(sec) { sec = Math.round(sec); return Math.floor(sec / 60) + ":" + pad(sec % 60); }
+function amount(m, name) { return m.free ? (name ? "Free " : "free take ") + mmss(m.free) : plural(m.bars); }
+
+// the lane in time instead of bars: enough to show the take, at least 20 s
+function paintFree(g, C, fr, W, H) {
+    var now = Date.now(), span = Math.max(20000, Math.min(150000, (now - fr.S) * 1.08)), top = HEAD + 4, bot = H - 14, mid = (top + bot) / 2, amp = (bot - top) / 2 - 1;
+    var X = function (ms) { return W - 6 - (now - ms) / span * (W - 6); }, lat = freeLatMs(), i, any;
+    rgba(C.acc, 0.16); g.rectangle(Math.max(0, X(fr.S)), top, X(fr.E) - Math.max(0, X(fr.S)), bot - top); g.fill();
+    var step = span > 90000 ? 30000 : span > 40000 ? 10000 : 5000;
+    g.set_line_width(1); any = false; g.select_font_face(FONT); g.set_font_size(8.5);
+    for (i = step; i < span; i += step) { var gx = Math.round(X(now - i)) + 0.5; g.move_to(gx, top); g.line_to(gx, bot); any = true; }
+    if (any) { rgba(C.text, 0.15); g.stroke(); }
+    rgba(C.text, 0.5);
+    for (i = step; i < span - step / 3; i += step) { g.move_to(X(now - i) + 2, H - 3); g.show_text("-" + mmss(i / 1000)); }
+    if (IS_MIDI) {
+        var vis = [], lo = 128, hi = -1;
+        for (i = NOTES.length - 1; i >= 0 && NOTES[i].free && (NOTES[i].we === null ? now : NOTES[i].we) > now - span; i--) { vis.push(NOTES[i]); lo = Math.min(lo, NOTES[i].p); hi = Math.max(hi, NOTES[i].p); }
+        if (hi - lo < 12) { var c = (hi + lo) / 2; lo = c - 6; hi = c + 6; }
+        var rowH = (bot - top - 4) / (hi - lo + 1), nh = Math.max(1.5, Math.min(6, rowH - 0.5));
+        for (i = 0; i < vis.length; i++) { var x0 = X(vis[i].w - lat); g.rectangle(x0, bot - 2 - (vis[i].p - lo + 1) * rowH, Math.max(1.5, X((vis[i].we === null ? now : vis[i].we) - lat) - x0), nh); }
+        if (vis.length) { rgba(C.acc); g.fill(); }
+    } else {
+        var nc = Math.ceil(W / 2), v = new Float32Array(nc), wd = Math.max(1, Math.ceil(100 / span * (W - 6) / 2));
+        for (i = 1; i <= levCount; i++) {
+            var k = mod(levI - i, LEV_N); if (LEVT[k] < now - span || LEVT[k] < FREE.from) break;
+            var ci = Math.floor(X(LEVT[k] - 100 - lat) / 2), a = Math.min(1, Math.sqrt(3 * Math.pow(10, LEV[k] / 20)) * 1.1);
+            for (var m = Math.max(0, ci); m < Math.min(nc, ci + wd); m++) if (a > v[m]) v[m] = a;
+        }
+        for (var pass = 0; pass < 2; pass++) {
+            any = false;
+            for (var q = 0; q < nc; q++) { var inn = q * 2 >= X(fr.S) - 1 && q * 2 <= X(fr.E); if (inn === (pass === 1) && v[q] > 0.02) { var hh = Math.max(1, 2 * v[q] * amp); g.rectangle(q * 2, mid - hh / 2, 2, hh); any = true; } }
+            if (any) { rgba(C.wave, pass ? 1 : 0.42); g.fill(); }
+        }
+    }
+    rgba(C.text, 0.5); g.set_line_width(1); g.move_to(W - 5.5, top); g.line_to(W - 5.5, bot); g.stroke();
+}
+// the same for the window, in bus time: what's new since last time
+//   ftake <device> <reset> <S> <E> <kind 0 audio 1 MIDI> ...   audio: <time dB>   MIDI: <id pitch time length velocity>
+function sendFree() {
+    if (!SONG.ok || SONG.playing) { FREE.sent = 0; return; }
+    var now = Date.now(), first = !FREE.sent, base = Math.max(FREE.stop, FREE.from, now - 150000), from = first ? base : FREE.sent, a = [], i;
+    var lat = freeLatMs(), sec = function (ms) { return Math.round(toBus(ms) * 1000) / 1000; };
+    if (IS_MIDI) for (i = NOTES.length - 1; i >= 0; i--) {
+        var n = NOTES[i];
+        if (!n.free || n.w < base) break;
+        var st = n.we === null ? 1 : 2;
+        if (!first && n.fw === st) continue;
+        n.fw = st; a.push(n.q, n.p, sec(n.w - lat), n.we === null ? -1 : (n.we - n.w) / 1000, n.v);
+    }
+    else for (i = levCount; i >= 1; i--) { var k = mod(levI - i, LEV_N); if (LEVT[k] > from) a.push(sec(LEVT[k] - 100 - lat), Math.round(LEV[k])); }
+    FREE.sent = levCount && !IS_MIDI ? LEVT[mod(levI - 1, LEV_N)] : now;
+    var sp = FREE.span, head = [sp ? sec(sp.S) : 0, sp ? sec(sp.E) : 0, IS_MIDI ? 1 : 0];
+    for (var q = 0; q === 0 || q < a.length; q += 200) { messnamed.apply(null, [BUS, "ftake", uid, first ? 1 : 0].concat(head, a.slice(q, q + 200))); first = false; }
+}
+function ftake() { }
