@@ -1,5 +1,7 @@
 # Capture Audio
 
+**[Website and user guide](https://justinwolfe.github.io/ableton-capture-audio/)**: what it does, a playable demo, how to install and use it. This README is the overview and the development side.
+
 Capture Audio is a Max for Live audio effect for Ableton Live 12 that does for audio what **Capture MIDI** does for MIDI. Play first, then tap a button. The last 1, 2, 4, 8 or 16 bars become a clip that is cut exactly on the bar lines, has a warp marker on every bar, and starts looping in time on a new layer track.
 
 - A **rolling 150-second recording** runs on each input track, with Live's beat position stored alongside every sample, so cuts land on the exact sample.
@@ -38,7 +40,7 @@ Then add the device to your input tracks and press **Calibrate** once (step 4).
 | `tools/ableton-js/*.mjs` | Test helpers for the ableton-js harness: reload the device, trigger captures, check phase, probe latency |
 | `docs/SETUP.md` | Setting up a new computer |
 | `docs/DEVELOPER.md` | How it works inside, the problems hit while building it, validation log, ideas |
-| `docs/guide.html` | The illustrated user guide (also a claude.ai artifact) |
+| `docs/index.html` | The website: landing page and user guide, served by GitHub Pages from `docs/` (with `docs/img` and `docs/fonts`) |
 
 ## Making changes
 ```

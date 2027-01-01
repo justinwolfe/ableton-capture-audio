@@ -1,5 +1,8 @@
 # Changelog
 
+## 2027-01-01
+- **A website** in `docs/`: landing page, playable demo and the full user guide. It replaces `docs/guide.html`. The pictures of the window are drawn by `src/window.js` itself with made-up playing.
+
 ## 2026-12-31
 - **Capture with the transport stopped: the free take.** Play without pressing play in Live, then CAPTURE: everything since the last pause of 8 seconds or more becomes a raw clip, on the same layers as always. Audio is unwarped and unlooped from a file cut 0.5 s before the first sound; notes keep their timing at the current tempo, unquantized, no loop. Nothing is launched, so the transport stays stopped. Up to about 2 minutes 25 for audio, 10 minutes for notes.
   - Link works as usual: whoever played gets a clip, and all clips share one start. Checked in Live on test tracks (a click and a note fired together): 12 of 12 notes 1.7 ms from their clicks, no drift. Undo takes the whole take back.

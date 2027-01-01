@@ -18,7 +18,7 @@ It was built on 2026-12-19 for Live 12.4.17 Suite (bundled Max 9.1.5) on this Ma
 | Same set, as a named template | `~/Music/Ableton/User Library/Templates/Capture Layers.als` |
 | Backups | `~/Music/Ableton/Capture Audio/Backups/` |
 | Source (device JS, builder, built .amxd, latency tool) | `~/Music/Ableton/Capture Audio/Source/` |
-| Illustrated user guide (claude.ai artifact) | https://claude.ai/artifact/U8FKNMcMR8J8MAjtPTHBVX |
+| Website and user guide (`docs/index.html`, GitHub Pages) | https://justinwolfe.github.io/ableton-capture-audio/ |
 | ableton-js test helpers | `~/Projects/ableton-harness/scripts/ca-*.mjs` |
 
 ### Backups
